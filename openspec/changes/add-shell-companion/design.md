@@ -120,12 +120,18 @@ In every case, a signal that can't be read means the client is live.
 The rules are duplicated in `dts.py`, and the spec is what keeps them in sync:
 - naming: `<prefix><name>_<secrets.token_hex(3)>.dtach`, regenerating on the rare
   collision
-- liveness: `/proc/net/unix` rows with `St 01`, matching the absolute path or the
-  basename (the `sun_path` 108-byte case)
+- liveness: `/proc/net/unix` rows with `St 01` whose file name ends in the
+  socket's `_<hash>.dtach` (`socketIsBound`). The table records the bind-time
+  path, which a rename doesn't update, and dtach binds the bare basename when
+  the path exceeds `sun_path`'s 108 bytes. Hashless sockets fall back to
+  absolute path or basename. Matching the current path instead would read a
+  renamed session as dead and `dts a` would restart-in-place over a live one.
 - status: `effectiveState` semantics — `working`/`tool` decay after 120 s,
   `waiting`/`done` don't, `idle` shows nothing, dead sessions show nothing
 - restart in place: `dtach -A` on the existing path, same startup replay as D2
-- kill: `SIGKILL` the master and clients, remove the socket and status file
+- kill: `SIGKILL` the master and clients, remove the socket and status file;
+  exclude `dts`'s own pid and any child it spawned to resolve pids (the
+  `f743abc` self-kill fix)
 
 The rules are small and unlikely to change often. A shared helper that the
 TypeScript calls into would be a larger restructure of the extension than this

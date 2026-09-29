@@ -14,11 +14,11 @@
 ## 3. `dts` companion
 
 - [ ] 3.1 `scripts/dts.py`: config loading (file → `DTS_*` → defaults, `~` expansion)
-- [ ] 3.2 Session listing: prefix/suffix filter, display name, hash, `/proc/net/unix` liveness (absolute path or basename), attached = any live `-a` client
+- [ ] 3.2 Session listing: prefix/suffix filter, display name, hash, `/proc/net/unix` liveness matched on `_<hash>.dtach` suffix (hashless: absolute path or basename), attached = any live `-a` client
 - [ ] 3.3 Status read with `effectiveState` semantics (120 s decay for `working`/`tool`, dead ⇒ none)
-- [ ] 3.4 `new`: fresh hash with collision retry, `dtach -n` in cwd, wait for bind, `dtach -p` the startup command; fallback to `bash -c` if `-p` is unsupported; `-a` flag
+- [ ] 3.4 `new`: `-C`/`--cwd <dir>` (`~` expansion, error and no socket if missing), fresh hash with collision retry, `dtach -n` in that dir, wait for bind, `dtach -p` the startup command; fallback to `bash -c` if `-p` is unsupported; `-a` flag
 - [ ] 3.5 `a`: name resolution (ask on duplicates), reap by the rule from 1.4, restart in place when dead with the one-line notice, `exec` into `dtach -a`
-- [ ] 3.6 `kill`: confirm (`-y` skips), `SIGKILL` master and clients, remove socket and status file
+- [ ] 3.6 `kill`: confirm (`-y` skips), `SIGKILL` master and clients excluding `dts`'s own pid and children, remove socket and status file
 - [ ] 3.7 No-argument picker: numbered menu, "+ new" entry, stdlib only
 - [ ] 3.8 `dts --help`, and clear errors for dtach not found / no sessions / unknown name
 
@@ -31,15 +31,17 @@
 
 ## 5. Docs
 
-- [ ] 5.1 `README.md`: companion usage, a Termux:Widget one-tap example (`ssh -t <host> dts new …`), the shared-winsize caveat, acceptance checks from section 6
+- [ ] 5.1 `README.md`: companion usage, a Termux:Widget one-tap example (`ssh <host> '~/.dtach-sessions/bin/dts new <name> -C <dir>'` — full path, since a non-interactive SSH command may not load `.bashrc`), the shared-winsize caveat, acceptance checks from section 6
 - [ ] 5.2 `CLAUDE.md` Gotchas: the on-disk contract both front ends honour, the stale-terminal rule and why the pid comparison went, why `dtach -p` over `bash -c`
 
 ## 6. Verification
 
 - [ ] 6.1 `npm run compile` clean
-- [ ] 6.2 `dts new x` over SSH → session is live and running the startup command, appears in the sidebar, the Claude status badge updates, and it's reachable from the Claude app
+- [ ] 6.2 `dts new x -C <dir>` over non-interactive SSH → shell cwd is `<dir>`, SSH returns, session is live and running the startup command, appears in the sidebar, the Claude status badge updates, and it's reachable from the Claude app
 - [ ] 6.3 Sidebar-created session → listed by `dts ls` with matching run-state
 - [ ] 6.4 Attach from VS Code while a Termux client is live → the Termux client survives; attach from `dts` while a VS Code client is live → VS Code survives
 - [ ] 6.5 Orphan a client (kill its terminal) → next attach from either front end reaps it and doesn't land on a blank screen, including after pts reuse
 - [ ] 6.6 `kill -9` a master → `dts ls` shows it dead with no run-state; `dts a` restarts it in place under the same hash
-- [ ] 6.7 Change `startupCommand` in settings → config file updates; Uninstall leaves sockets, status and hook untouched
+- [ ] 6.7 Rename a live session from the sidebar → `dts ls` shows it live; `dts a` attaches without restarting
+- [ ] 6.8 `dts kill -y` on a dead session → socket and status removed, `dts` exits normally
+- [ ] 6.9 Change `startupCommand` in settings → config file updates; Uninstall leaves sockets, status and hook untouched

@@ -27,7 +27,7 @@ The `dts` companion SHALL apply this same classification.
 - **WHEN** a socket has a live master and a connected `dtach -a` client whose terminal has been closed
 - **THEN** detection returns that client's pid (it is not hidden by a master-only candidate resolution)
 
-#### Scenario: Orphan alongside a live terminal
+#### Scenario: Ghost client alongside a live terminal
 - **WHEN** a socket has two `-a` clients — one on a live terminal, one whose terminal has been closed
 - **THEN** only the client whose terminal has been closed is classified as stale
 
@@ -44,8 +44,12 @@ The `dts` companion SHALL apply this same classification.
 - **THEN** the master is excluded from the candidate set and never classified as stale
 
 #### Scenario: Restored terminal after reload is not stale
-- **WHEN** the window has been reloaded and a restored terminal's client is still attached on a live terminal
+- **WHEN** the window has been reloaded and the session reattached, and the reattached terminal's client is attached on a live terminal
 - **THEN** that client is not classified as stale
+
+#### Scenario: Client left behind by a closed window is stale
+- **WHEN** the window was closed or reloaded, its transient attach terminal's client survived (e.g. the SSH link dropped before it could exit), and the session is reattached on startup
+- **THEN** the surviving client's terminal is gone, it is classified as stale, and the reattach reaps it before creating the new terminal
 
 ### Requirement: Conservative handling of unresolved pids
 The extension SHALL NOT reap a client whose terminal state it cannot determine:
@@ -58,6 +62,6 @@ termination of a live one.
 - **WHEN** a candidate's terminal state cannot be determined
 - **THEN** it is not reaped
 
-#### Scenario: Just-created client
+#### Scenario: Just-created terminal pid still resolving
 - **WHEN** a reap is evaluated while a client attach is still starting up on a live terminal
 - **THEN** that client is not reaped

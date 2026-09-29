@@ -23,15 +23,16 @@ still there, not whose terminal it is.
   (`scripts/dts.py`), with these subcommands:
   - `dts` — interactive picker: attach to an existing session or create a new one
   - `dts ls` — name, live/dead, attached, Claude run-state, age
-  - `dts new <name> [-a]` — create **detached** in the invoking shell's working
-    directory, run the startup command; `-a` attaches afterwards
+  - `dts new <name> [-C <dir>] [-a]` — create **detached** in `<dir>` (default:
+    the invoking shell's working directory), run the startup command; `-a`
+    attaches afterwards
   - `dts a <name>` — attach; reap stale clients first; a dead session is
     restarted in place under the same name and `_<hash>`
   - `dts kill <name>`
 - `dts` follows the extension's on-disk contract: `<prefix><name>_<6-hex>.dtach`
   in `socketDir`, status from `<socketDir>/status/<hash>.json` with the same
-  `working`/`tool` decay, liveness from `/proc/net/unix` (absolute path or
-  basename).
+  `working`/`tool` decay, liveness from `/proc/net/unix` matched on the
+  rename-invariant `_<hash>.dtach` suffix.
 - A new **Install Shell Companion** command copies `dts` to
   `~/.dtach-sessions/bin/dts` and writes `~/.dtach-sessions/config` from the
   current settings. While the companion is installed, the extension rewrites the

@@ -5,12 +5,18 @@ The `dts` tool SHALL create, list, and act on sessions using the same on-disk
 contract as the extension: sockets named `<socketPrefix><name>_<hash>.dtach` in
 `socketDir`, where `<hash>` is six lowercase hex characters; Claude run-state
 read from `<socketDir>/status/<hash>.json`; and liveness read from
-`/proc/net/unix`. A session created by either front end SHALL be listed,
+`/proc/net/unix` as defined by the `session-liveness` capability (a listening
+entry whose file name ends in the session's `_<hash>.dtach`, so a renamed
+session stays live). A session created by either front end SHALL be listed,
 attachable, and killable from the other without any conversion.
 
 #### Scenario: Session created by dts appears in the sidebar
 - **WHEN** the user runs `dts new build` and the VS Code sidebar refreshes
 - **THEN** a session named `build` is listed, and clicking it attaches to the session `dts` created
+
+#### Scenario: Renamed session stays live
+- **WHEN** a live session is renamed from the sidebar and the user runs `dts a` on its new name
+- **THEN** `dts` attaches to the running master and does not restart it or send the startup command
 
 #### Scenario: Session created by the extension appears in dts
 - **WHEN** a session is created from the sidebar and the user runs `dts ls`
@@ -18,15 +24,26 @@ attachable, and killable from the other without any conversion.
 
 ### Requirement: Create detached
 `dts new <name>` SHALL create a new session in the working directory of the
-invoking shell, start the configured shell under a dtach master **without**
+invoking shell, or in `<dir>` when given `-C <dir>` / `--cwd <dir>`, start the configured shell under a dtach master **without**
 attaching, and run the configured startup command in it. It SHALL exit once the
 master is bound. With `-a` it SHALL attach after creating. A name that already
 has a session SHALL still create a new session with a distinct hash, matching
-the extension's create behaviour.
+the extension's create behaviour. A leading `~` in `<dir>` SHALL expand to the
+home directory, so a quoted path works over `ssh <host> '…'`. When `<dir>` does
+not exist or is not a directory, `dts` SHALL report the error and create
+nothing.
 
 #### Scenario: Create and return
 - **WHEN** the user runs `dts new fix-login` in `~/code/app` with startup command `claude`
 - **THEN** a live session `fix-login` exists whose shell's cwd is `~/code/app` and which is running `claude`, and the command returns to the invoking shell
+
+#### Scenario: Create in a named directory
+- **WHEN** the user runs `ssh <host> '~/.dtach-sessions/bin/dts new fix-login -C ~/code/app'` from Termux
+- **THEN** the session's shell starts in `~/code/app`, the startup command runs, and the SSH command returns while the session keeps running
+
+#### Scenario: Directory does not exist
+- **WHEN** the user runs `dts new fix-login -C ~/no/such/dir`
+- **THEN** `dts` exits non-zero with an error naming the directory, and no socket is created
 
 #### Scenario: Create and attach
 - **WHEN** the user runs `dts new fix-login -a`
@@ -76,11 +93,17 @@ one.
 ### Requirement: Kill
 `dts kill <name>` SHALL terminate the session's master and clients with
 `SIGKILL`, remove the socket, and remove its status file, matching the
-extension's kill. It SHALL confirm before killing unless given `-y`.
+extension's kill. The resolved process set SHALL NOT include `dts` itself or
+any process it spawned for the kill. It SHALL confirm before killing unless
+given `-y`.
 
 #### Scenario: Kill removes the session everywhere
 - **WHEN** the user confirms `dts kill fix-login`
 - **THEN** the processes are gone, the socket and status file are removed, and the session no longer appears in `dts ls` or the sidebar
+
+#### Scenario: Kill a dead session
+- **WHEN** the user runs `dts kill -y` on a session whose master is gone
+- **THEN** `dts` does not terminate itself, and the socket and status file are removed
 
 ### Requirement: Interactive picker
 `dts` with no arguments SHALL present a menu of sessions, marking each one's
