@@ -272,6 +272,10 @@ No unit suite. Run through these against a build:
    name before accepting "New session": the Attach row(s) stay visible and
    selectable throughout.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licence
 
 MIT

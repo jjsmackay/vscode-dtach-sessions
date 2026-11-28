@@ -6,6 +6,8 @@ openspec/**
 .gitignore
 .claude/**
 CLAUDE.md
+AGENTS.md
+CONTRIBUTING.md
 media/logo.svg
 tsconfig.json
 **/*.ts
