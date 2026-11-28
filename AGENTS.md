@@ -91,22 +91,78 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   dtach server and its scrollback do not survive.
 - Stale-client reaping (`reapStaleClientsOnAttach`, default on): a dtach master
   tees its pty to **every** client under one shared winsize with no retained
-  buffer, so a client orphaned when its terminal died (window close, SSH drop)
-  wedges on the socket and a later attach gets a cursor on a blank screen. Kills
-  must be **`SIGKILL`** — a wedged client blocks `SIGTERM` (it only polls for it
-  inside the `select()` loop that never wakes without a tty); this is why
-  `killOne` uses `kill -9`. Detection is by pid identity: `staleClientPids`
-  takes the socket's `-a` clients (via `resolvePidsCommand`, then filtered on a
-  bare `-a` in `/proc/<pid>/cmdline` so the `-A` master is never touched) minus
-  this window's live terminal pid (`findTerminalForSocket` → `term.processId`,
-  which **is** the client pid because `exec -a` replaces bash in place). It
-  returns `undefined` (skip) when a matched terminal's pid hasn't resolved, so a
-  live client is never killed mid-spawn. It does **not** spare another window's
-  client (hence the opt-out). Reap fires only on the create-fresh branch of `showOrCreateTerminal` (making it and the attach path
-  async), never on reuse; `createSession` passes `reapOnCreate` false since a new
-  socket can't have clients. Reaping only kills clients — master and socket
-  survive. Manual `Reap Stale Clients` (row) / `Reap All Stale Clients` (view
-  title) cover the already-attached blind spot. Linux `/proc` only.
+  buffer, so a wedged client leaves a later attach on a cursor over a blank
+  screen. The wedge is almost never a *dead* terminal: when the pty master
+  closes, the client gets SIGHUP and exits by itself (rarely it deadlocks in its
+  SIGHUP handler's `printf`). The common case is a terminal that still exists
+  but **isn't drained** (ptyHost keeping a closed window's pty for reconnection,
+  sshd on a stalled link), so the client blocks in `write()` to its tty. Kills
+  must be **`SIGKILL`** because that blocked client ignores `SIGTERM`; this is
+  why `killOne` uses `kill -9`. Detection is by **terminal state, not
+  ownership**: `staleClientPids` takes the socket's clients (via
+  `pgrepSocketCommand`, then `isDtachClient`) and keeps those
+  `clientTerminalStates` (`provider.ts`) reads as `gone` (`fd/0` →
+  `/dev/pts/N (deleted)`) or `stuck` (`wchan` = `wait_woken` with `wchar` in
+  `io` unchanged at **every** one of 5 samples 500 ms apart; sampling stops
+  early once no candidate is still blocked). One short window isn't enough:
+  ptyHost stops reading a pty while a renderer is behind on a burst, which looks
+  the same briefly. Clients that are a live terminal in **this** window are
+  always spared (this window is draining them). Unreadable ⇒ live.
+  **`-A` forks, and both halves keep the argv**: the master daemonises onto
+  `/dev/null`, the parent stays on the terminal as a client. So a terminal
+  that created or restarted a session holds an `-A` client, and a bare-`-a`
+  filter misses it; `isDtachClient` / `classify_dtach` decide `-A`/`-c` by
+  stdin (pts ⇒ client, else or unreadable ⇒ master, so never reaped). The old rule (every client except this window's
+  `term.processId`) went because a second front end exists: it would
+  `SIGKILL` a live Termux client on every VS Code attach. pts reuse can't mask a
+  `gone` orphan: it holds the slave open, so the kernel can't free the index.
+  Don't reach for `/proc/<pid>/syscall`: Yama's default `ptrace_scope=1`
+  refuses it to a non-ancestor, which the extension host always is. Trade-off:
+  a phone on a stalled link reads as stuck and gets dropped (its screen was
+  frozen anyway). Reap fires only on the create-fresh branch of
+  `showOrCreateTerminal` (making it and the attach path async), never on
+  reuse; `createSession` passes `reapOnCreate` false since a new socket can't
+  have clients. Reaping only kills clients — master and socket survive. Manual
+  `Reap Stale Clients` (row) / `Reap All Stale Clients` (view title) cover the
+  already-attached blind spot. Linux `/proc` only.
+- **Shell companion `dts`** (`scripts/dts.py`, stdlib Python, installed to
+  `~/.local/bin/dts` by Install Shell Companion) is a second front end
+  with **no IPC**: both sides honour one on-disk contract, and the rules are
+  duplicated in Python, not shared, so a change to any of them must land in
+  both. The contract is: socket naming `<prefix><name>_<6-hex>.dtach`, with the hash
+  **unique across `socketDir`**, not per name (kill, liveness and status all
+  match on the hash alone, so a reused hash makes `kill` take out both
+  sessions; `freshSessionHash` / `fresh_hash` also skip a leftover status
+  file); status
+  from `status/<hash>.json` with `effectiveState` decay and dead ⇒ none;
+  liveness via `/proc/net/unix` `St 01` rows matched on the `_<hash>.dtach`
+  suffix (`socketIsBound`); the gone-or-stuck stale rule above; and kill =
+  `SIGKILL` master + clients, then remove socket + status file. `dts` resolves
+  pids by scanning `/proc/*/cmdline` in-process, so it can't self-match the way
+  a `pgrep -f` in a shell does. Settings reach it through
+  `$XDG_CONFIG_HOME/dtach-sessions/config` (default `~/.config/…`; flat
+  `key=value`, user-level values only), which `onCompanionSettingsChanged`
+  rewrites while our `dts` is installed; `DTS_*` env overrides the file. Both
+  files live in the XDG places, **not** under `~/.dtach-sessions` (that's the
+  default `socketDir`, for sockets and status only — the hook there predates
+  this). `~/.local/bin` is shared, so ours is recognised by `DTS_MARKER` (the
+  first docstring line of `dts.py`; keep them in step): Install refuses to
+  overwrite a foreign `dts` and Uninstall won't delete one. `dts new` runs `dtach -n` then **types** `startupCommand`
+  with `dtach -p`, rather than `$SHELL -c '<cmd>; exec $SHELL'`, for parity with
+  `sendText`: the command lands in an interactive shell's history, and Ctrl+C
+  returns to that shell rather than to a different outer process. The `-c` form
+  is only a fallback for a dtach without `-p`. The session shell is a **login
+  shell** (`$SHELL -l`): a non-interactive `ssh host 'dts new …'` hands `dts` a
+  bare PATH, and a non-login shell reads only `.bashrc`, so `claude` (commonly in
+  `~/.local/bin`, added by `.profile`) was "command not found". VS Code terminals
+  inherit the server's full env, so the extension doesn't need this. For the
+  same reason (no tty ⇒ sshd sets no `TERM`) `session_env` defaults a missing or
+  `dumb` `TERM` to `xterm-256color` + `COLORTERM=truecolor`, VS Code's values:
+  a session's TERM is fixed at creation, so without it the session never has
+  colour, whoever attaches. `dts a`'s restart in place unlinks the
+  dead socket first, because `dtach -n` (unlike `-A`) refuses an existing path.
+  Upgrading the extension needs **Install Shell Companion re-run** to copy the
+  new `dts`, same as the hook.
 - Live Claude status (`showClaudeStatus`, default on) is hook-driven, not from
   PTY/transcript scraping. The bundled `scripts/claude-status-hook.py` forwarder
   is merged into every lifecycle event in `~/.claude/settings.json` by the

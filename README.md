@@ -108,13 +108,20 @@ end up orphaned.
 
 ### Reaping stale clients
 
-A dtach client that outlives its terminal (you closed the window, the SSH link
-dropped) can wedge on the socket. Two clients then share one pty with no redraw
-buffer, and the wedged one ignores `SIGTERM`, so your next attach lands on a live
-cursor over a blank screen. By default an attach reaps these orphans first
+A dtach client whose terminal stops taking its output (you closed the window
+and VS Code kept the pty for reconnection, or the SSH link stalled) wedges on
+the socket. Two clients then share one pty with no redraw buffer, and the wedged
+one ignores `SIGTERM`, so your next attach lands on a live cursor over a blank
+screen. By default an attach reaps these orphans first
 (`dtachSessions.reapStaleClientsOnAttach`) so the new client owns the socket
-cleanly. Reaping only ever kills clients; the session and whatever it runs keep
-going. Linux hosts only.
+cleanly.
+
+A client counts as stale when its terminal is gone or it has been stuck writing
+to its terminal with no progress for two seconds. Who attached it doesn't
+matter: a live client in another window, or on your phone via
+[`dts`](#shell-companion-dts), is left alone, and a terminal open in the
+window doing the reaping is never touched. Reaping only ever kills clients;
+the session and whatever it runs keep going. Linux hosts only.
 
 ## Coding agents and live Claude status
 
@@ -149,6 +156,51 @@ Claude reads its hooks at session start.
 Linux hosts only, and the forwarder needs `python3` on the host. See the
 [status note](#status-showclaudestatus) for how correlation works.
 
+## Shell companion (`dts`)
+
+`dts` drives the same sessions from any shell on the host, so you can start a
+Claude session from your phone (Termux over SSH) and pick it up later in VS Code
+or the Claude app. It talks to nothing: it follows the same socket naming,
+status files and liveness checks as the extension, so its sessions show up in
+the sidebar and the sidebar's show up in `dts`.
+
+Run **dtach Sessions: Install Shell Companion (dts)**. It copies the tool to
+`~/.local/bin/dts` and writes your settings to
+`~/.config/dtach-sessions/config` (or under `$XDG_CONFIG_HOME`), which it keeps
+up to date while the tool is installed. A stock `~/.profile` already puts
+`~/.local/bin` on `PATH`; Install doesn't touch your shell startup files. It
+won't overwrite a different program already called `dts`.
+
+| Command | What it does |
+| --- | --- |
+| `dts` | Numbered picker: attach to a session, or `n` to create one and attach. |
+| `dts ls` | Name, live/dead, whether a client is attached, Claude run-state, age. |
+| `dts new <name> [-C <dir>] [-a]` | Create a session **detached** in `<dir>` (default: the current directory) and run `startupCommand`. `-a` attaches afterwards. |
+| `dts a <name>` | Attach, reaping stale clients first. A session whose dtach process is gone is restarted in place. |
+| `dts kill <name> [-y]` | End the session and remove its socket and status file. `-y` skips the confirmation. |
+
+`DTS_SOCKET_DIR`, `DTS_SOCKET_PREFIX`, `DTS_DTACH_PATH`, `DTS_REDRAW_METHOD` and
+`DTS_STARTUP_COMMAND` override the config file. Without either, `dts` uses the
+extension's defaults. Needs `python3` on the host.
+
+**One-tap from Android.** With Termux:Widget, put a script in `~/.shortcuts/`:
+
+```sh
+#!/data/data/com.termux/files/usr/bin/sh
+ssh myhost '~/.local/bin/dts new fix-login -C ~/code/app'
+```
+
+Use the full path: a one-off SSH command reads neither `.profile` nor (usually)
+`.bashrc`, so it gets a bare `PATH`. The command returns as soon as the session is
+up, with Claude running inside it, ready for the Claude app to connect.
+
+**Shared window size.** Every client on a session shares one window size, so
+attaching from the phone resizes a VS Code terminal on the same session. That's
+why `dts new` creates detached.
+
+**Uninstall Shell Companion (dts)** removes the tool and its config file only.
+Sockets, status files and the Claude hook stay.
+
 ## Configuration
 
 | Setting | Default | Description |
@@ -173,6 +225,8 @@ Linux hosts only, and the forwarder needs `python3` on the host. See the
   least one of these is effectively always present.
 - For **live Claude status** (optional): `python3` and a Linux host, since the
   forwarder reads `/proc`. Other hosts show no status and everything else works.
+- For the **shell companion** (optional): `python3` and a Linux host. `dts`
+  needs nothing beyond Python's standard library.
 
 ## Installing
 
@@ -271,6 +325,26 @@ No unit suite. Run through these against a build:
    "New session" a second time creates `<folder>-2`. Edit the input to a custom
    name before accepting "New session": the Attach row(s) stay visible and
    selectable throughout.
+11. Install Shell Companion, then from another machine run
+   `ssh <host> '~/.local/bin/dts new x -C <dir>'`: SSH returns, the
+   session's shell is in `<dir>` running `startupCommand`, a row `x` appears in
+   the sidebar, its Claude status badge updates, and the session is reachable
+   from the Claude app.
+12. Create a session from the sidebar: `dts ls` lists it with the same run-state.
+13. With a Termux client attached, attach from VS Code: the Termux client
+   survives. With a VS Code client attached, `dts a` from Termux: VS Code
+   survives.
+14. Orphan a client (close its window, or drop its SSH link while output is
+   flowing): the next attach from either side reaps it and redraws, never a
+   blank screen.
+15. `kill -9` a session's master: `dts ls` shows it dead with no run-state, and
+   `dts a` restarts it in place under the same `_<hash>`.
+16. Rename a live session from the sidebar: `dts ls` shows it live, and `dts a`
+   attaches without restarting it.
+17. `dts kill -y` on a dead session: the socket and status file are removed and
+   `dts` exits normally.
+18. Change `startupCommand` in settings: `~/.config/dtach-sessions/config` follows.
+   Uninstall Shell Companion: sockets, status files and the Claude hook remain.
 
 ## Contributing
 

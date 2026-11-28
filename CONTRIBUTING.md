@@ -51,6 +51,8 @@ There is no unit suite. Run the acceptance checks in [README.md § Verifying a b
 
 The Claude hook forwarder (`scripts/claude-status-hook.py`) shares no code with the extension: it writes `status/<hash>.json` and `src/provider.ts` reads it. A change to the status file format or state rules must land on both sides in the same PR.
 
+The shell companion (`scripts/dts.py`) is a second front end with no IPC. It duplicates the extension's on-disk rules in Python: socket naming and hash uniqueness, status decay, liveness, the stale-client rule, and kill. A change to any of them must land in both `dts.py` and `src/` in the same PR.
+
 ## Releases
 
 1. Add the version's section to `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
