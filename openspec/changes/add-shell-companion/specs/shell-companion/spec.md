@@ -28,7 +28,8 @@ invoking shell, or in `<dir>` when given `-C <dir>` / `--cwd <dir>`, start the c
 attaching, and run the configured startup command in it. It SHALL exit once the
 master is bound. With `-a` it SHALL attach after creating. A name that already
 has a session SHALL still create a new session with a distinct hash, matching
-the extension's create behaviour. A leading `~` in `<dir>` SHALL expand to the
+the extension's create behaviour. The hash SHALL be one no socket or status file
+in `socketDir` already uses, under any name. A leading `~` in `<dir>` SHALL expand to the
 home directory, so a quoted path works over `ssh <host> '…'`. When `<dir>` does
 not exist or is not a directory, `dts` SHALL report the error and create
 nothing.
@@ -38,7 +39,7 @@ nothing.
 - **THEN** a live session `fix-login` exists whose shell's cwd is `~/code/app` and which is running `claude`, and the command returns to the invoking shell
 
 #### Scenario: Create in a named directory
-- **WHEN** the user runs `ssh <host> '~/.dtach-sessions/bin/dts new fix-login -C ~/code/app'` from Termux
+- **WHEN** the user runs `ssh <host> '~/.local/bin/dts new fix-login -C ~/code/app'` from Termux
 - **THEN** the session's shell starts in `~/code/app`, the startup command runs, and the SSH command returns while the session keeps running
 
 #### Scenario: Directory does not exist
@@ -75,8 +76,9 @@ configured redraw method. Before attaching to a live session it SHALL reap that
 session's stale clients as defined by the `stale-client-reaping` capability. When
 the session's master is gone it SHALL restart it in place on the same socket path,
 keeping name and hash, run the startup command, and say once that the previous
-output is gone. When more than one session has the name, `dts` SHALL ask which
-one.
+output is gone. If another front end restarts the same session first, `dts`
+SHALL attach to that master rather than remove its socket or start a second
+one. When more than one session has the name, `dts` SHALL ask which one.
 
 #### Scenario: Attach to a live session
 - **WHEN** the user runs `dts a fix-login` for a live session
@@ -118,13 +120,14 @@ Python's standard library.
 
 ### Requirement: Configuration
 `dts` SHALL read `socketDir`, `socketPrefix`, `dtachPath`, `redrawMethod`, and
-`startupCommand` from `~/.dtach-sessions/config`. A `DTS_<KEY>` environment
+`startupCommand` from `$XDG_CONFIG_HOME/dtach-sessions/config`, where an unset,
+empty or relative `XDG_CONFIG_HOME` means `~/.config`. A `DTS_<KEY>` environment
 variable (e.g. `DTS_SOCKET_DIR`) SHALL override the file, and the extension's
 `package.json` defaults SHALL apply when neither is set. A leading `~` in
 `socketDir` SHALL expand to the home directory.
 
 #### Scenario: No config file
-- **WHEN** `~/.dtach-sessions/config` does not exist and no `DTS_*` variable is set
+- **WHEN** the config file does not exist and no `DTS_*` variable is set
 - **THEN** `dts` uses `~/.dtach-sessions`, an empty prefix, `dtach`, `winch`, and no startup command
 
 #### Scenario: Environment overrides file
@@ -133,18 +136,25 @@ variable (e.g. `DTS_SOCKET_DIR`) SHALL override the file, and the extension's
 
 ### Requirement: Install and uninstall
 The extension SHALL provide an **Install Shell Companion** command that copies
-the bundled `dts` to `~/.dtach-sessions/bin/dts`, marks it executable, writes
-`~/.dtach-sessions/config` from the current settings, and tells the user how to
-add `~/.dtach-sessions/bin` to `PATH`. It SHALL be idempotent. While
-`~/.dtach-sessions/bin/dts` exists, the extension SHALL rewrite the config file
-when any of the five settings changes. An **Uninstall Shell Companion** command
+the bundled `dts` to `~/.local/bin/dts`, marks it executable, writes the config
+file from the current settings, and tells the user that `~/.local/bin` must be
+on `PATH`. It SHALL be idempotent. It SHALL NOT overwrite a file at
+`~/.local/bin/dts` that is not the companion. While the companion is installed
+there, the extension SHALL rewrite the config file
+when any of the five settings changes. A multi-line value SHALL be written on
+one line with its non-empty lines joined by `; `, so `dts` runs a multi-line
+startup command's lines in order, as the extension does. An **Uninstall Shell Companion** command
 SHALL remove the tool and the config file and nothing else. Neither command SHALL
 edit shell startup files.
 
 #### Scenario: Config follows a settings change
 - **WHEN** the companion is installed and the user changes `dtachSessions.startupCommand`
-- **THEN** `~/.dtach-sessions/config` reflects the new value without re-running Install
+- **THEN** the config file reflects the new value without re-running Install
+
+#### Scenario: Another program named dts is kept
+- **WHEN** `~/.local/bin/dts` exists and is not the companion, and the user runs Install or Uninstall Shell Companion
+- **THEN** that file is left unchanged, and Install reports that it did not install
 
 #### Scenario: Uninstall is surgical
 - **WHEN** the user runs Uninstall Shell Companion
-- **THEN** `~/.dtach-sessions/bin/dts` and `~/.dtach-sessions/config` are removed, and sockets, status files, and the Claude hook are untouched
+- **THEN** `~/.local/bin/dts` and the config file are removed, and sockets, status files, and the Claude hook are untouched

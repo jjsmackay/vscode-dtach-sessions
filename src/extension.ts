@@ -23,6 +23,9 @@ import {
   readStatuses,
   statusFor,
   statusLabel,
+  clientTerminalStates,
+  freshSessionHash,
+  isDtachClient,
 } from './provider';
 
 const SHELL = process.env.SHELL || '/bin/bash';
@@ -120,8 +123,7 @@ function maybeWarnLaunchFailure(term: vscode.Terminal): void {
  * One-off migration from the pre-transient socket->pid map: its keys are exactly
  * the sockets that were attached in this window, so they seed the attached list.
  * The terminals restored under the old scheme can't be matched (no pid map any
- * more); the reattach's stale-client reap kills their clients, since their pids
- * aren't among this window's live terminals.
+ * more); their clients are reaped only once their terminal is gone or stuck.
  */
 async function migrateLegacyPidMap(): Promise<void> {
   const legacy = mementoState?.get<Record<string, number>>(LEGACY_PID_MAP_KEY);
@@ -178,9 +180,9 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** A fresh 6-hex-char rename-invariant session id. */
-function sessionHash(): string {
-  return crypto.randomBytes(3).toString('hex');
+/** A fresh 6-hex-char rename-invariant session id, unique across `socketDir`. */
+function sessionHash(socketDir: string): string {
+  return freshSessionHash(socketDir, () => crypto.randomBytes(3).toString('hex'));
 }
 
 /**
@@ -407,11 +409,8 @@ async function createSession(
     );
     return false;
   }
-  // Embed a rename-invariant hash; regenerate on the rare same-name collision.
-  let socket: string;
-  do {
-    socket = path.join(socketDir, `${socketPrefix}${name}_${sessionHash()}.dtach`);
-  } while (fs.existsSync(socket));
+  // Embed a rename-invariant hash, unique across the directory.
+  const socket = path.join(socketDir, `${socketPrefix}${name}_${sessionHash(socketDir)}.dtach`);
   const term = await launchMaster({ name, socket }, cwd);
   if (term) {
     refreshWhenReady(provider, socket);
@@ -717,9 +716,9 @@ function resolvePidsCommand(session: { socket: string }): string {
 // A dtach master tees its pty to every attached client under one shared winsize
 // with no retained buffer, and a client wedged after its tty died (window close,
 // SSH drop) blocks SIGTERM and lingers. A second client then joins the same
-// master and gets a live cursor on a blank screen. We reap orphaned clients by
-// pid identity: a client is stale when its pid is not this window's live
-// terminal for the socket. See openspec/changes/reap-stale-clients.
+// master and gets a live cursor on a blank screen. A client is stale when its
+// terminal is gone or no longer drained, whoever owns it — the same rule the
+// `dts` companion applies. See `clientTerminalStates`.
 
 /** Run a shell command and resolve to its stdout ('' on error). */
 function execCapture(cmd: string): Promise<string> {
@@ -729,51 +728,57 @@ function execCapture(cmd: string): Promise<string> {
 }
 
 /**
- * The attach-client (`dtach -a`) pids currently on a socket — never the `-A`
- * master. Candidates are the processes whose argv references the socket
- * (`pgrepSocketCommand`, which — unlike `lsof -t` — sees connected clients, not
- * just the process bound to the socket path); each is kept only if its
- * `/proc/<pid>/cmdline` carries a bare `-a` and no `-A`, so the master is
- * excluded even if a session name happens to look like a flag. Linux `/proc`
- * only.
+ * The client pids currently on a socket — never the master. Candidates are the
+ * processes whose argv references the socket (`pgrepSocketCommand`, which —
+ * unlike `lsof -t` — sees connected clients, not just the process bound to the
+ * socket path); each is kept only if its `/proc/<pid>/cmdline` carries the
+ * socket as a standalone argument and `isDtachClient` says client. That covers
+ * the `-A` client of a terminal that created the session, which carries the
+ * master's argv. Linux `/proc` only.
  */
 async function clientPidsOnSocket(session: { socket: string }): Promise<number[]> {
-  const cmd =
-    `${pgrepSocketCommand(session)} 2>/dev/null | ` +
-    `while read p; do ` +
-    `tr '\\0' '\\n' < /proc/$p/cmdline 2>/dev/null | ` +
-    `awk '$0=="-A"{m=1} $0=="-a"{c=1} END{exit !(c && !m)}' && echo $p; ` +
-    `done`;
-  const out = await execCapture(cmd);
+  const hash = hashOf(path.basename(session.socket));
+  const namesSocket = (a: string) => (hash ? a.endsWith(`_${hash}.dtach`) : a === session.socket);
+  const out = await execCapture(`${pgrepSocketCommand(session)} 2>/dev/null`);
   return out
     .split(/\s+/)
     .map((s) => parseInt(s, 10))
-    .filter((n) => Number.isInteger(n) && n > 0);
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .filter((pid) => {
+      let args: string[];
+      try {
+        args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+      } catch {
+        return false;
+      }
+      return args.slice(1).some(namesSocket) && isDtachClient(pid, args);
+    });
 }
 
 /**
- * The stale client pids for a session: the socket's `-a` clients minus this
- * window's live terminal for it. Returns `undefined` — meaning "do not reap" —
- * when a matched terminal's processId has not resolved yet, so a client that
- * might be our own is never killed mid-spawn. With no live terminal (the
- * create-fresh branch), every client is stale.
+ * The stale client pids for a session: the socket's clients whose terminal is
+ * gone or no longer drained (`clientTerminalStates`). Ownership plays no part
+ * in finding them — a live client from another window, or from a shell via
+ * `dts`, is kept — but a client that is a live terminal in *this* window is
+ * always spared: this window is draining it, so a stall is flow control, not a
+ * wedge. An unreadable state counts as live. A client mid-spawn is on a live,
+ * drained terminal, so it is never caught.
  */
-async function staleClientPids(
-  session: { name: string; socket: string }
-): Promise<number[] | undefined> {
-  const clients = await clientPidsOnSocket(session);
+async function staleClientPids(session: { socket: string }): Promise<number[]> {
+  const ours = new Set(
+    await Promise.all(
+      vscode.window.terminals.filter((t) => t.exitStatus === undefined).map((t) => t.processId)
+    )
+  );
+  const clients = (await clientPidsOnSocket(session)).filter((p) => !ours.has(p));
   if (clients.length === 0) {
     return [];
   }
-  const term = findTerminalForSocket(session);
-  if (!term) {
-    return clients;
-  }
-  const myPid = await term.processId;
-  if (!myPid) {
-    return undefined; // conservative: cannot identify our own client
-  }
-  return clients.filter((p) => p !== myPid);
+  const states = await clientTerminalStates(clients);
+  return clients.filter((p) => {
+    const state = states.get(p);
+    return state === 'gone' || state === 'stuck';
+  });
 }
 
 /**
@@ -783,7 +788,7 @@ async function staleClientPids(
  */
 async function reapStaleClients(session: { name: string; socket: string }): Promise<number> {
   const stale = await staleClientPids(session);
-  if (!stale || stale.length === 0) {
+  if (stale.length === 0) {
     return 0;
   }
   await execCapture(`kill -9 ${stale.join(' ')} 2>/dev/null`);
@@ -1162,6 +1167,118 @@ async function maybeNudgeInstall(context: vscode.ExtensionContext): Promise<void
   }
 }
 
+// --- Shell companion ----------------------------------------------------------
+//
+// `dts` (scripts/dts.py) drives the same sessions from any shell on the host,
+// e.g. Termux over SSH. It shares no process with the extension, only the
+// on-disk contract, so the one thing it needs from us is the settings: a flat
+// key=value file that we keep in step while the tool is installed. Both live in
+// the XDG places, not beside the sockets: the tool in ~/.local/bin (on PATH via
+// a stock ~/.profile) and the config in $XDG_CONFIG_HOME/dtach-sessions. dts
+// resolves the config path the same way, before it knows the socket dir.
+
+/** XDG: an unset, empty or relative XDG_CONFIG_HOME means ~/.config. */
+function configHome(): string {
+  const xdg = process.env.XDG_CONFIG_HOME ?? '';
+  return path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.config');
+}
+
+const DTS_PATH = path.join(os.homedir(), '.local', 'bin', 'dts');
+const DTS_CONFIG_PATH = path.join(configHome(), 'dtach-sessions', 'config');
+const DTS_KEYS = ['socketDir', 'socketPrefix', 'dtachPath', 'redrawMethod', 'startupCommand'] as const;
+// The first docstring line of scripts/dts.py. ~/.local/bin is shared with other
+// tools, so this is how Install and Uninstall tell our dts from someone else's.
+const DTS_MARKER = 'dts: shell companion for the dtach Sessions';
+
+/** Whether a file is at DTS_PATH, and whether it is ours. */
+function installedDts(): 'none' | 'ours' | 'foreign' {
+  let text: string;
+  try {
+    text = fs.readFileSync(DTS_PATH, 'utf8');
+  } catch {
+    return 'none';
+  }
+  return text.includes(DTS_MARKER) ? 'ours' : 'foreign';
+}
+
+/**
+ * Write the companion config from the user-level settings. Workspace overrides
+ * are deliberately left out: dts runs outside any workspace. Values are written
+ * raw (dts expands `~`), one per line: a multi-line value (a startupCommand's
+ * lines, which `sendText` runs one after another) is joined with `; ` so `dts`
+ * runs the same commands in the same order.
+ */
+function writeCompanionConfig(): void {
+  const c = vscode.workspace.getConfiguration('dtachSessions');
+  const lines = DTS_KEYS.map((key) => {
+    const i = c.inspect<string>(key);
+    const value = String(i?.globalValue ?? i?.defaultValue ?? '')
+      .split(/\r?\n|\r/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join('; ');
+    return `${key}=${value}`;
+  });
+  fs.mkdirSync(path.dirname(DTS_CONFIG_PATH), { recursive: true });
+  fs.writeFileSync(
+    DTS_CONFIG_PATH,
+    '# Written by the dtach Sessions extension from your settings; edits are overwritten.\n' +
+      lines.join('\n') +
+      '\n'
+  );
+}
+
+/** Install command: copy dts to ~/.local/bin and write its config. Idempotent,
+ * refuses to overwrite a different `dts`, and never edits shell rc files. */
+function installShellCompanion(): void {
+  if (installedDts() === 'foreign') {
+    vscode.window.showErrorMessage(
+      `dtach Sessions: ${DTS_PATH} already exists and is not the dtach Sessions companion; leaving it alone.`
+    );
+    return;
+  }
+  const src = path.join(extensionPath, 'scripts', 'dts.py');
+  try {
+    fs.mkdirSync(path.dirname(DTS_PATH), { recursive: true });
+    fs.copyFileSync(src, DTS_PATH);
+    fs.chmodSync(DTS_PATH, 0o755);
+    writeCompanionConfig();
+  } catch (err) {
+    vscode.window.showErrorMessage(
+      `dtach Sessions: could not install the shell companion: ${(err as Error).message}`
+    );
+    return;
+  }
+  vscode.window.showInformationMessage(
+    `dtach Sessions: installed dts at ${DTS_PATH}. If your shell can't find \`dts\`, add ~/.local/bin to PATH ` +
+      '(a stock ~/.profile already does). From a one-off `ssh host \'…\'` command, use the full path.'
+  );
+}
+
+/** Uninstall command: remove our dts and its config, and nothing else —
+ * sockets, status files, the Claude hook, and a foreign `dts` all stay. */
+function uninstallShellCompanion(): void {
+  if (installedDts() === 'ours') {
+    fs.rmSync(DTS_PATH, { force: true });
+  }
+  fs.rmSync(DTS_CONFIG_PATH, { force: true });
+  vscode.window.showInformationMessage('dtach Sessions: shell companion removed.');
+}
+
+/** Keep the companion's config in step with the settings while it is installed. */
+function onCompanionSettingsChanged(e: vscode.ConfigurationChangeEvent): void {
+  if (!DTS_KEYS.some((key) => e.affectsConfiguration(`dtachSessions.${key}`)) || installedDts() !== 'ours') {
+    return;
+  }
+  try {
+    writeCompanionConfig();
+  } catch (err) {
+    vscode.window.showErrorMessage(
+      `dtach Sessions: could not update ${DTS_CONFIG_PATH}: ${(err as Error).message}`
+    );
+  }
+}
+
 /** Watch the status directory and refresh the tree as status files change. */
 function watchClaudeStatus(provider: DtachTreeProvider): vscode.Disposable | undefined {
   if (!config().showClaudeStatus) {
@@ -1293,7 +1410,10 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand('dtachSessions.reapAllStaleClients', () => reapAll(provider)),
     vscode.commands.registerCommand('dtachSessions.installClaudeHooks', () => installClaudeHooks()),
-    vscode.commands.registerCommand('dtachSessions.uninstallClaudeHooks', () => uninstallClaudeHooks())
+    vscode.commands.registerCommand('dtachSessions.uninstallClaudeHooks', () => uninstallClaudeHooks()),
+    vscode.commands.registerCommand('dtachSessions.installShellCompanion', () => installShellCompanion()),
+    vscode.commands.registerCommand('dtachSessions.uninstallShellCompanion', () => uninstallShellCompanion()),
+    vscode.workspace.onDidChangeConfiguration(onCompanionSettingsChanged)
   );
 
   const statusWatcher = watchClaudeStatus(provider);

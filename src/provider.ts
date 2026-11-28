@@ -102,6 +102,146 @@ export function socketIsBound(bound: Set<string>, socket: string): boolean {
   return false;
 }
 
+/**
+ * Whether an attach client's terminal can still take its output, read from
+ * `/proc`. Two ways a client wedges, both measured on a real host (see the
+ * add-shell-companion design, D5):
+ *
+ * - `gone`: stdin is `/dev/pts/N (deleted)`. devpts drops the node on hangup,
+ *   and the index can't be reused while the orphan still holds the slave open,
+ *   so a later terminal on the same `N` can't mask it.
+ * - `stuck`: the terminal still exists but nothing drains it (a closed window's
+ *   pty kept for reconnection, a stalled SSH link). The client blocks in the
+ *   tty write path (`wchan` = `wait_woken`) and ignores SIGTERM. Told apart from
+ *   a busy live client by sampling across a window (`STUCK_SAMPLES` ×
+ *   `STUCK_INTERVAL_MS`): blocked with `wchar` unchanged at every sample. A
+ *   single short window isn't enough: VS Code's ptyHost stops reading a pty
+ *   while a renderer is behind on a large burst, which looks the same briefly.
+ *
+ * `unknown` (the process exited mid-check, `/proc` unreadable) means live to
+ * every caller. Only entries readable without ptrace-attach rights are used:
+ * `/proc/<pid>/syscall` would be more direct, but Yama's default
+ * `ptrace_scope=1` refuses it to a non-ancestor, which the extension host is.
+ * Linux `/proc` only.
+ */
+export type ClientTerminalState = 'live' | 'gone' | 'stuck' | 'unknown';
+
+/** A client is stuck only if blocked with no write progress at every one of
+ *  `STUCK_SAMPLES` samples `STUCK_INTERVAL_MS` apart (a 2 s window). Mirrored
+ *  in `dts`. */
+const STUCK_SAMPLES = 5;
+const STUCK_INTERVAL_MS = 500;
+
+interface ClientTtySample {
+  gone: boolean;
+  writing: boolean;
+  wchar: number;
+}
+
+function sampleClientTty(pid: number): ClientTtySample | undefined {
+  try {
+    const fd0 = fs.readlinkSync(`/proc/${pid}/fd/0`);
+    const wchan = fs.readFileSync(`/proc/${pid}/wchan`, 'utf8').trim();
+    const io = fs.readFileSync(`/proc/${pid}/io`, 'utf8');
+    const m = io.match(/^wchar:\s*(\d+)/m);
+    if (!m) {
+      return undefined;
+    }
+    return {
+      gone: /^\/dev\/pts\/\d+ \(deleted\)$/.test(fd0),
+      writing: wchan === 'wait_woken',
+      wchar: Number(m[1]),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Classify each client pid; see `ClientTerminalState`. Keeps sampling only
+ *  while some client is still in the write path with no progress, so the
+ *  common case costs no delay and a recovering client stops the wait early. */
+export async function clientTerminalStates(pids: number[]): Promise<Map<number, ClientTerminalState>> {
+  const out = new Map<number, ClientTerminalState>();
+  const suspects = new Map<number, number>(); // pid -> wchar at first sample
+  for (const pid of pids) {
+    const s = sampleClientTty(pid);
+    if (!s) {
+      out.set(pid, 'unknown');
+    } else if (s.gone) {
+      out.set(pid, 'gone');
+    } else if (s.writing) {
+      suspects.set(pid, s.wchar);
+    } else {
+      out.set(pid, 'live');
+    }
+  }
+  for (let i = 1; i < STUCK_SAMPLES && suspects.size > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, STUCK_INTERVAL_MS));
+    for (const [pid, wchar] of [...suspects]) {
+      const s = sampleClientTty(pid);
+      if (!s) {
+        out.set(pid, 'unknown');
+      } else if (s.gone) {
+        out.set(pid, 'gone');
+      } else if (!s.writing || s.wchar !== wchar) {
+        out.set(pid, 'live');
+      } else {
+        continue;
+      }
+      suspects.delete(pid);
+    }
+  }
+  for (const pid of suspects.keys()) {
+    out.set(pid, 'stuck');
+  }
+  return out;
+}
+
+/**
+ * Whether a dtach process naming a session's socket is one of its clients.
+ * `-a` always is. `-A` and `-c` fork: the master daemonises onto `/dev/null`
+ * while the parent stays on the terminal as a client with the *same* argv, so
+ * for those, stdin on a pts (live or deleted) means client. A terminal the
+ * extension created or restarted a session in is exactly that `-A` client.
+ * Unreadable reads as master, so an unclassifiable process is never reaped.
+ * Mirrored in `dts` (`classify_dtach`).
+ */
+export function isDtachClient(pid: number, args: string[]): boolean {
+  const flags = new Set(args.slice(1));
+  if (flags.has('-a')) {
+    return true;
+  }
+  if (!flags.has('-A') && !flags.has('-c')) {
+    return false;
+  }
+  try {
+    return /^\/dev\/pts\/\d+( \(deleted\))?$/.test(fs.readlinkSync(`/proc/${pid}/fd/0`));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A fresh 6-hex rename-invariant session id that no socket or status file in
+ * `socketDir` already uses. Kill, liveness and status all match on the hash
+ * alone, so it must be unique across the directory, not just per name.
+ * Mirrored in `dts` (`fresh_hash`).
+ */
+export function freshSessionHash(socketDir: string, random: () => string): string {
+  let used = new Set<string | undefined>();
+  try {
+    used = new Set(fs.readdirSync(socketDir).map((f) => hashOf(f)));
+  } catch {
+    // no directory yet: nothing to collide with
+  }
+  for (;;) {
+    const h = random();
+    if (!used.has(h) && !fs.existsSync(path.join(statusDir(socketDir), `${h}.json`))) {
+      return h;
+    }
+  }
+}
+
 export type SortBy = 'created' | 'lastAttached' | 'name' | 'status';
 
 const SORT_BY_VALUES: SortBy[] = ['created', 'lastAttached', 'name', 'status'];

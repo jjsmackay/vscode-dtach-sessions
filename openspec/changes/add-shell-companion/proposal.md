@@ -14,8 +14,8 @@ sessions it creates show up in the sidebar like any other.
 Separately, the extension's stale-client rule is "every `-a` client except this
 window's own terminal". That was safe when VS Code was the only way to attach.
 Once a phone can attach too, an attach from VS Code would `SIGKILL` a live Termux
-client. Both front ends need one rule that asks whether a client's terminal is
-still there, not whose terminal it is.
+client. Both front ends need one rule that asks whether a client's terminal can
+still take its output, not whose terminal it is.
 
 ## What Changes
 
@@ -34,13 +34,14 @@ still there, not whose terminal it is.
   `working`/`tool` decay, liveness from `/proc/net/unix` matched on the
   rename-invariant `_<hash>.dtach` suffix.
 - A new **Install Shell Companion** command copies `dts` to
-  `~/.dtach-sessions/bin/dts` and writes `~/.dtach-sessions/config` from the
+  `~/.local/bin/dts` and writes `~/.config/dtach-sessions/config` from the
   current settings. While the companion is installed, the extension rewrites the
   config when a relevant setting changes. `DTS_*` environment variables override
   the file; built-in defaults apply without it. A matching Uninstall removes
   both.
-- **Stale-client detection changes in the extension**: a client is stale when the
-  terminal it was attached from no longer exists, whoever owns it. The pid
+- **Stale-client detection changes in the extension**: a client is stale when its
+  terminal is gone or has stopped draining (the client is stuck in a tty write
+  with no progress), whoever owns it. The pid
   comparison against this window's terminal is removed. `dts` uses the same rule.
   When the signal can't be read, the client is treated as live (the same
   "never kill a live client" bias as today).
@@ -64,10 +65,10 @@ between `dts` and the extension.
 - `scripts/dts.py` — new; stand-alone, stdlib only, no knowledge of VS Code.
 - `src/extension.ts` — Install/Uninstall Shell Companion; config file writer and
   its `onDidChangeConfiguration` hook; `staleClientPids` switches to the
-  terminal-exists rule (the helper that reads the signal goes in `provider.ts`
+  gone-or-stuck terminal rule (the helper that reads the signal goes in `provider.ts`
   beside the other `/proc` readers).
 - `package.json` — two commands, palette entries. No new settings.
 - `README.md` — companion usage, a Termux one-tap example, acceptance checks.
-- `CLAUDE.md` — Gotchas: the shared on-disk contract and the stale-client rule.
+- `AGENTS.md` — Gotchas: the shared on-disk contract and the stale-client rule.
 - Linux `/proc` only, as reaping and liveness already are. Requires `python3` on
   the host, which the Claude hook already requires.

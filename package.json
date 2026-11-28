@@ -161,6 +161,16 @@
         "command": "dtachSessions.uninstallClaudeHooks",
         "title": "Uninstall Claude Status Hooks",
         "category": "dtach Sessions"
+      },
+      {
+        "command": "dtachSessions.installShellCompanion",
+        "title": "Install Shell Companion (dts)",
+        "category": "dtach Sessions"
+      },
+      {
+        "command": "dtachSessions.uninstallShellCompanion",
+        "title": "Uninstall Shell Companion (dts)",
+        "category": "dtach Sessions"
       }
     ],
     "menus": {

@@ -70,9 +70,10 @@ extension creates.
 
 ### D3: Settings reach `dts` through a config file the extension maintains
 
-`~/.dtach-sessions/config` is a flat `key=value` file (`socketDir`,
-`socketPrefix`, `dtachPath`, `redrawMethod`, `startupCommand`). Install
-writes it. While `~/.dtach-sessions/bin/dts` exists, the extension rewrites it on
+`$XDG_CONFIG_HOME/dtach-sessions/config` (default `~/.config/dtach-sessions/
+config`) is a flat `key=value` file (`socketDir`, `socketPrefix`, `dtachPath`,
+`redrawMethod`, `startupCommand`). Install writes it. While the companion is
+installed, the extension rewrites it on
 `onDidChangeConfiguration` for those keys, so it doesn't go stale after a
 settings change. Precedence: `DTS_*` environment variable → file → built-in
 default (the `package.json` defaults).
@@ -85,41 +86,95 @@ several locations, workspace overrides — brittle); environment variables only
 
 The companion is useful without Claude status and the hooks are useful without
 the companion. Coupling them would make Uninstall Claude Hooks remove a tool the
-user still wants. Install Shell Companion is idempotent and says how to put
-`~/.dtach-sessions/bin` on `PATH` (the extension doesn't edit shell rc files).
+user still wants. Install Shell Companion is idempotent and puts the tool at
+`~/.local/bin/dts`, which a stock `~/.profile` already has on `PATH` (the
+extension doesn't edit shell rc files).
 
-### D5: A client is stale when its terminal is gone
+The tool and its config go in the XDG places, not under `~/.dtach-sessions`.
+That directory is the default `socketDir`, for sockets and status; mixing in
+a `bin/` and a config file blurs it, and `~/.dtach-sessions/bin` would need its
+own `PATH` line. The Claude hook stays at `~/.dtach-sessions/hook`: moving it
+means rewriting `~/.claude/settings.json` on every host, which is a separate
+change. Because `~/.local/bin` is shared, the extension recognises its own `dts`
+by a marker line in the file. Install refuses to overwrite any other `dts`, and
+Uninstall won't delete one.
 
-The rule changes from "not this window's terminal" to "its terminal no longer
-exists". A client wedges because its terminal died (window closed, SSH dropped);
-that is the property to test. Who owns the client doesn't matter.
+### D5: A client is stale when its terminal is gone or no longer drained
 
-**Unverified: which signal to read.** Candidates, to be settled on a real host
-before anything else is built (task 1):
+The rule changes from "not this window's terminal" to "its terminal can no
+longer take its output". Who owns the client doesn't matter. Task 1 (findings
+below) showed two ways a client wedges, and the rule covers both:
 
-1. `readlink /proc/<pid>/fd/0` ends in ` (deleted)`, or the link points at a
-   `/dev/pts/N` that doesn't exist.
-2. Compare the client's stdin device against the current `/dev/pts/N`. This is
-   only valid if pts reuse can be told apart: a new terminal can take the same
-   `N` after the old one closes, so "the path exists" alone is **not** enough.
-3. The pty master side is closed. This shows as a hangup on the slave: the
-   client's stdin read returns EIO. It can't be observed from outside without
-   touching the fd, but it may appear in `/proc/<pid>/fdinfo` or as the absence
-   of any other process holding that pts.
+- **Gone**: `readlink /proc/<pid>/fd/0` is `/dev/pts/N (deleted)`. devpts drops
+  the node on hangup, and the index can't be reused while the orphan holds the
+  slave open, so reuse can't mask it.
+- **Stuck**: `/proc/<pid>/wchan` is `wait_woken` (blocked in the tty write
+  path) with `wchar` in `/proc/<pid>/io` unchanged at every one of 5 samples
+  500 ms apart. A single 500 ms window was too short: VS Code's ptyHost stops
+  reading a pty while a renderer is behind on a large burst, so a live terminal
+  can sit blocked briefly. Sampling continues only while some candidate is
+  still blocked with no progress, so the common attach pays no delay. The
+  extension also spares clients that are live terminals in its own window.
 
-Whichever signal is chosen must handle pts reuse. If none does, the fallback
-applies to the extension only: a client is stale when it is **both** not this
-window's terminal **and** fails the best available terminal check. `dts` has no
-window terminal to exclude, so on the fallback it only reaps when the terminal
-check is positive.
+Candidates include `-A` clients. `dtach -A` (and `-c`) forks: the master
+detaches onto `/dev/null` and the parent stays on the terminal as a client,
+with the same argv. Every terminal the extension creates or restarts a session
+in holds such a client, so a bare-`-a` filter missed exactly the clients it
+most often needs to reap. `-A`/`-c` processes are split by stdin: a pts (live
+or deleted) means client, anything else or unreadable means master.
 
-In every case, a signal that can't be read means the client is live.
+`/proc/<pid>/syscall` would be more direct, but it needs ptrace-attach rights,
+and Yama's default `ptrace_scope=1` refuses them to a non-ancestor (the
+extension host and `dts` are never a client's ancestor). The `fd` links,
+`wchan`, and `io` need read access only, which the same user has.
+
+Trade-off: a phone on a stalled link (sshd not draining) reads as stuck and is
+dropped. Its screen was frozen anyway, and `dts a` reattaches it.
+
+A signal that can't be read (the process exited mid-check, `/proc` unreadable,
+`wchan` reads `0`) means the client is live.
+
+#### D5 findings (task 1, measured 2026-09-29, Linux 6.17, dtach 0.9)
+
+The terminal was a process holding the pty master: a Python `pty` holder
+(synthetic) or real `sshd` via `ssh -tt jmackay@localhost`. "Leader" is the
+client's session leader: `dtach` itself (VS Code's `exec -a` launcher, or an ssh
+remote command) or a shell (an interactive shell running `dtach -a`, which is
+how `dts a` runs).
+
+| Case | Leader | Outcome | `tty_nr` | `fd/0` | `wchan` |
+|---|---|---|---|---|---|
+| Live, idle (synthetic and sshd) | either | alive | pts dev | `/dev/pts/N` | `poll_schedule_timeout` |
+| Holder killed (synthetic) | dtach | **exits by itself** (SIGHUP) | — | — | — |
+| Holder killed (synthetic) | shell | usually exits; survived 1 in 8 runs, **wedged** | `0` | `/dev/pts/N (deleted)` | `futex_do_wait` |
+| ssh client killed (real sshd) | either | exits by itself | — | — | — |
+| Holder alive but not draining, after output (synthetic and sshd) | either | **wedged**, ignores SIGTERM | pts dev | `/dev/pts/N` | `wait_woken`, syscall `1` (write) |
+| …then the holder closes | either | exits by itself | — | — | — |
+
+**pts reuse can't hide an orphan.** A surviving orphan still holds the slave
+open, so the kernel can't free its index: 200 fresh `openpty()` calls never
+returned the orphan's `/dev/pts/N`, and it still read `tty_nr=0` / `(deleted)`
+throughout. Signal 1 is sound, and task 1.2's reuse cannot happen.
+
+**The premise doesn't hold.** A dead terminal rarely leaves a client behind.
+When it does, the client deadlocks in its SIGHUP handler's `printf`. The wedge
+that actually blocks SIGTERM is a terminal that is still alive but no longer
+drained: the client blocks in `write()` to its tty, holds no signal the rule can
+see, and is released the moment the holder closes. This is the likely VS Code
+case. After a window closes or SSH drops, the remote ptyHost keeps the pty for
+the reconnection grace period and, with flow control, stops reading it once no
+renderer acks output (unverified: no VS Code client was attached to sample). A
+"terminal gone" rule alone would stop the extension reaping these clients,
+which the pid comparison reaps today.
 
 ### D6: `dts` reuses the extension's rules; it doesn't reinvent them
 
 The rules are duplicated in `dts.py`, and the spec is what keeps them in sync:
-- naming: `<prefix><name>_<secrets.token_hex(3)>.dtach`, regenerating on the rare
-  collision
+- naming: `<prefix><name>_<secrets.token_hex(3)>.dtach`, regenerating when any
+  socket in `socketDir` or a status file already uses the hash. Kill, liveness
+  and status match on the hash alone, so it must be unique across the
+  directory, not per name (the extension had the per-name check too; both now
+  check the directory)
 - liveness: `/proc/net/unix` rows with `St 01` whose file name ends in the
   socket's `_<hash>.dtach` (`socketIsBound`). The table records the bind-time
   path, which a rename doesn't update, and dtach binds the bare basename when
