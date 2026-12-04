@@ -5,6 +5,16 @@ All notable changes to the **dtach Sessions** extension are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-05
+
+### Changed
+
+- **Kill and Restart confirm on the row, not in a dialog.** Clicking Kill or
+  Restart on a session turns its row into `Kill?` or `Restart?` with ✕ and ✓
+  buttons. ✓ sits where Kill was, so double-clicking Kill kills; a single click
+  never does. ✕, five seconds without a click, or arming another row puts it
+  back. Killing several selected sessions, and Kill All, still ask in a dialog.
+
 ## [0.6.0] - 2026-09-28
 
 ### Added
@@ -273,6 +283,7 @@ only — no behaviour changes.
   native integrated terminals on the remote extension host, with terminal
   reuse that survives a window reload.
 
+[0.7.0]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.4.0...v0.4.1
