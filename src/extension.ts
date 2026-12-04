@@ -827,19 +827,24 @@ async function killOne(session: DtachSession): Promise<void> {
   findTerminalForSocket(session)?.dispose();
 }
 
-/** Kill one or more selected sessions behind a single confirmation. */
+/**
+ * Kill a multi-selection behind a single modal confirmation. Only reached with
+ * two or more sessions: the kill command arms a lone row for inline
+ * confirmation instead (see `confirmPending`).
+ */
 async function killSelected(provider: DtachTreeProvider, sessions: DtachSession[]): Promise<void> {
-  if (!sessions.length) {
-    return;
+  const choice = await vscode.window.showWarningMessage(
+    `Kill ${sessions.length} dtach sessions? This terminates them and removes their sockets.`,
+    { modal: true },
+    'Kill'
+  );
+  if (choice === 'Kill') {
+    await killAndRefresh(provider, sessions);
   }
-  const msg =
-    sessions.length === 1
-      ? `Kill dtach session "${sessions[0].name}"? This terminates the session and removes its socket.`
-      : `Kill ${sessions.length} dtach sessions? This terminates them and removes their sockets.`;
-  const choice = await vscode.window.showWarningMessage(msg, { modal: true }, 'Kill');
-  if (choice !== 'Kill') {
-    return;
-  }
+}
+
+/** Kill each session, then redraw once. The unprompted tail every kill path shares. */
+async function killAndRefresh(provider: DtachTreeProvider, sessions: DtachSession[]): Promise<void> {
   for (const s of sessions) {
     await killOne(s);
   }
@@ -858,13 +863,9 @@ async function killAll(provider: DtachTreeProvider): Promise<void> {
     { modal: true },
     'Kill All'
   );
-  if (choice !== 'Kill All') {
-    return;
+  if (choice === 'Kill All') {
+    await killAndRefresh(provider, sessions);
   }
-  for (const s of sessions) {
-    await killOne(s);
-  }
-  provider.refresh();
 }
 
 /** "reaped N stale client(s)" — shared by the manual reap commands. */
@@ -925,22 +926,28 @@ function sessionCwd(session: DtachSession): Promise<string | undefined> {
  * terminal), then create a fresh session under the same name, reopening in the
  * old shell's working directory when it can be resolved. Goes through
  * createSession, so it mints a new hash, opens a new terminal, and runs the
- * configured startupCommand — exactly as a create would. Confirmed first, since
- * it destroys whatever the session was running.
+ * configured startupCommand — exactly as a create would. Only reached through
+ * the row's inline Confirm, since it destroys whatever the session was running.
  */
-async function restart(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
-  const choice = await vscode.window.showWarningMessage(
-    `Restart dtach session "${session.name}"? This terminates the running session and starts a fresh shell.`,
-    { modal: true },
-    'Restart'
-  );
-  if (choice !== 'Restart') {
-    return;
-  }
+async function restartNow(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
   const cwd = await sessionCwd(session); // capture before kill; the proc is gone after
   await killOne(session); // remove the old socket first so the name is free to reuse
   await createSession(provider, session.name, cwd);
   provider.refresh();
+}
+
+/** Run the armed row's action, re-resolved now in case it was renamed while armed. */
+async function confirmPending(provider: DtachTreeProvider, clicked: DtachSession): Promise<void> {
+  const pending = provider.takeArmed(clicked);
+  if (!pending) {
+    provider.refresh(); // timed out or vanished between render and click
+    return;
+  }
+  if (pending.action === 'kill') {
+    await killAndRefresh(provider, [pending.session]);
+  } else {
+    await restartNow(provider, pending.session);
+  }
 }
 
 /**
@@ -1215,6 +1222,7 @@ export function activate(context: vscode.ExtensionContext): void {
   extensionPath = context.extensionPath;
   const decorations = new DetachedRowDecorations();
   const provider = new DtachTreeProvider(context.extensionUri, decorations);
+  context.subscriptions.push(provider); // clears a pending auto-disarm timer
   const view = vscode.window.createTreeView('dtachSessionsView', {
     treeDataProvider: provider,
     canSelectMany: true,
@@ -1267,7 +1275,13 @@ export function activate(context: vscode.ExtensionContext): void {
       detach(toSession(item))
     ),
     vscode.commands.registerCommand('dtachSessions.restart', (item: SessionItem | DtachSession) =>
-      restart(provider, toSession(item))
+      provider.arm(toSession(item), 'restart')
+    ),
+    vscode.commands.registerCommand('dtachSessions.confirmPending', (item: SessionItem | DtachSession) =>
+      confirmPending(provider, toSession(item))
+    ),
+    vscode.commands.registerCommand('dtachSessions.cancelPending', (item: SessionItem | DtachSession) =>
+      provider.disarm(toSession(item))
     ),
     vscode.commands.registerCommand('dtachSessions.newSessionHere', (item: SessionItem | DtachSession) =>
       newSessionHere(provider, toSession(item))
@@ -1284,6 +1298,10 @@ export function activate(context: vscode.ExtensionContext): void {
       'dtachSessions.kill',
       (item: SessionItem | DtachSession, items?: SessionItem[]) => {
         const selection = items && items.length ? items : [item];
+        if (selection.length === 1) {
+          provider.arm(toSession(selection[0]), 'kill');
+          return;
+        }
         return killSelected(provider, selection.map(toSession));
       }
     ),

@@ -100,6 +100,18 @@
         "category": "dtach Sessions"
       },
       {
+        "command": "dtachSessions.confirmPending",
+        "title": "Confirm",
+        "icon": "$(check)",
+        "category": "dtach Sessions"
+      },
+      {
+        "command": "dtachSessions.cancelPending",
+        "title": "Cancel",
+        "icon": "$(close)",
+        "category": "dtach Sessions"
+      },
+      {
         "command": "dtachSessions.killAll",
         "title": "Kill All Sessions",
         "icon": "$(trash)",
@@ -218,6 +230,26 @@
           "group": "inline@3"
         },
         {
+          "command": "dtachSessions.cancelPending",
+          "when": "view == dtachSessionsView && viewItem =~ /^dtachConfirm-/",
+          "group": "inline@2"
+        },
+        {
+          "command": "dtachSessions.confirmPending",
+          "when": "view == dtachSessionsView && viewItem =~ /^dtachConfirm-/",
+          "group": "inline@3"
+        },
+        {
+          "command": "dtachSessions.confirmPending",
+          "when": "view == dtachSessionsView && viewItem =~ /^dtachConfirm-/",
+          "group": "0_confirm@1"
+        },
+        {
+          "command": "dtachSessions.cancelPending",
+          "when": "view == dtachSessionsView && viewItem =~ /^dtachConfirm-/",
+          "group": "0_confirm@2"
+        },
+        {
           "command": "dtachSessions.rename",
           "when": "view == dtachSessionsView",
           "group": "1_modify@1"
@@ -301,6 +333,14 @@
         },
         {
           "command": "dtachSessions.kill",
+          "when": "false"
+        },
+        {
+          "command": "dtachSessions.confirmPending",
+          "when": "false"
+        },
+        {
+          "command": "dtachSessions.cancelPending",
           "when": "false"
         },
         {
