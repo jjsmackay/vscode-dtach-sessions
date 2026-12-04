@@ -28,7 +28,7 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
 
 ## Workflow
 - Feature work is spec-first via **OpenSpec**: proposals/specs/tasks live in
-  `openspec/changes/<change>/`. Use the `opsx:*` skills (propose/apply/archive).
+  `openspec/changes/<change>/`. Use the `openspec-*` skills (propose, apply-change, archive-change).
 - Git: branch session work, squash-merge onto the feature branch before upstream.
 - **One commit per change on `main`.** Each archived OpenSpec change lands as a
   single squashed commit (subject = the change's headline, `openspec: <change>`
