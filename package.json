@@ -230,14 +230,14 @@
           "group": "inline@3"
         },
         {
-          "command": "dtachSessions.confirmPending",
-          "when": "view == dtachSessionsView && viewItem =~ /^dtachConfirm-/",
-          "group": "inline@1"
-        },
-        {
           "command": "dtachSessions.cancelPending",
           "when": "view == dtachSessionsView && viewItem =~ /^dtachConfirm-/",
           "group": "inline@2"
+        },
+        {
+          "command": "dtachSessions.confirmPending",
+          "when": "view == dtachSessionsView && viewItem =~ /^dtachConfirm-/",
+          "group": "inline@3"
         },
         {
           "command": "dtachSessions.confirmPending",

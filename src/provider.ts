@@ -412,6 +412,16 @@ export interface SessionIcons {
 }
 
 /**
+ * Rename-invariant identity of a session: its `_<hash>`, or the socket basename
+ * for a legacy hashless socket. Keys per-row state (decorations, the armed
+ * slot) so a rename neither drops nor misdirects it.
+ */
+export function sessionKey(session: { socket: string }): string {
+  const base = path.basename(session.socket);
+  return hashOf(base) ?? base;
+}
+
+/**
  * A per-row synthetic URI used *only* as a `FileDecoration` key (VS Code keys
  * decorations off `TreeItem.resourceUri`). The scheme is deliberately fake: a
  * real socket path here would hijack label/icon derivation (VS Code would apply
@@ -419,8 +429,7 @@ export interface SessionIcons {
  * socket basename for legacy hashless sockets.
  */
 export function sessionResourceUri(session: { socket: string }): vscode.Uri {
-  const base = path.basename(session.socket);
-  return vscode.Uri.from({ scheme: 'dtach-session', path: '/' + (hashOf(base) ?? base) });
+  return vscode.Uri.from({ scheme: 'dtach-session', path: '/' + sessionKey(session) });
 }
 
 /**
@@ -493,15 +502,6 @@ export type ArmedAction = 'kill' | 'restart';
 
 /** How long a row stays armed before it disarms by itself. */
 export const ARM_TIMEOUT_MS = 5000;
-
-/**
- * Rename-invariant identity of a session: its `_<hash>`, or the socket path for
- * a legacy hashless socket. Keys the armed slot so a rename while armed neither
- * drops nor misdirects it.
- */
-export function sessionKey(session: DtachSession): string {
-  return hashOf(path.basename(session.socket)) ?? session.socket;
-}
 
 export class SessionItem extends vscode.TreeItem {
   constructor(
@@ -628,22 +628,41 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
     this.refresh();
   }
 
-  /** Drop the armed row (cancel, timeout, or about to run) and redraw. */
-  disarm(): void {
+  /**
+   * Drop the armed row (cancel or timeout) and redraw. Given a session, only
+   * when that session is the armed one, so a stale ✕ can't cancel another row.
+   */
+  disarm(session?: DtachSession): void {
+    if (session && !this.isArmed(session)) {
+      return;
+    }
     if (this.clearArmed()) {
       this.refresh();
     }
   }
 
+  /** Cancel any pending auto-disarm (extension deactivation). */
+  dispose(): void {
+    this.clearArmed();
+  }
+
+  private isArmed(session: DtachSession): boolean {
+    return this.armedSlot?.key === sessionKey(session);
+  }
+
   /**
-   * The armed action and its session, resolved fresh from the socket directory
-   * so a rename while armed confirms against the current socket path.
+   * Take the armed action and its session, clearing the slot without a redraw
+   * (the action that follows refreshes). The session is resolved fresh from the
+   * socket directory so a rename while armed confirms against the current path.
+   * Only for `clicked`'s own row: a stale ✓ on a row no longer armed (another
+   * row armed since, before the redraw landed) takes nothing.
    */
-  armed(): { session: DtachSession; action: ArmedAction } | undefined {
+  takeArmed(clicked: DtachSession): { session: DtachSession; action: ArmedAction } | undefined {
     const slot = this.armedSlot;
-    if (!slot) {
+    if (!slot || !this.isArmed(clicked)) {
       return undefined;
     }
+    this.clearArmed();
     const session = this.listSessions().find((s) => sessionKey(s) === slot.key);
     return session ? { session, action: slot.action } : undefined;
   }
@@ -678,19 +697,17 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
     // Re-evaluate detached-row dimming on the same signal as the rows, so
     // attach/detach/reload updates the dim without a manual refresh.
     this.decorations?.sync(rows.map(({ session }) => session));
-    const slot = this.armedSlot;
-    if (slot && !rows.some(({ session }) => sessionKey(session) === slot.key)) {
+    const armedKey = this.armedSlot?.key;
+    let armedListed = false;
+    const items = rows.map(({ session, status }) => {
+      const armed = armedKey !== undefined && sessionKey(session) === armedKey;
+      armedListed ||= armed;
+      return new SessionItem(session, this.icons, status, armed ? this.armedSlot?.action : undefined);
+    });
+    if (armedKey !== undefined && !armedListed) {
       this.clearArmed(); // armed session went away by another route
     }
-    return rows.map(
-      ({ session, status }) =>
-        new SessionItem(
-          session,
-          this.icons,
-          status,
-          this.armedSlot?.key === sessionKey(session) ? this.armedSlot.action : undefined
-        )
-    );
+    return items;
   }
 
   /**

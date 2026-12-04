@@ -828,21 +828,23 @@ async function killOne(session: DtachSession): Promise<void> {
 }
 
 /**
- * Kill a multi-selection behind a single modal confirmation. A single session
- * arms its row for inline confirmation instead (see `confirmPending`).
+ * Kill a multi-selection behind a single modal confirmation. Only reached with
+ * two or more sessions: the kill command arms a lone row for inline
+ * confirmation instead (see `confirmPending`).
  */
 async function killSelected(provider: DtachTreeProvider, sessions: DtachSession[]): Promise<void> {
-  if (!sessions.length) {
-    return;
+  const choice = await vscode.window.showWarningMessage(
+    `Kill ${sessions.length} dtach sessions? This terminates them and removes their sockets.`,
+    { modal: true },
+    'Kill'
+  );
+  if (choice === 'Kill') {
+    await killAndRefresh(provider, sessions);
   }
-  const msg =
-    sessions.length === 1
-      ? `Kill dtach session "${sessions[0].name}"? This terminates the session and removes its socket.`
-      : `Kill ${sessions.length} dtach sessions? This terminates them and removes their sockets.`;
-  const choice = await vscode.window.showWarningMessage(msg, { modal: true }, 'Kill');
-  if (choice !== 'Kill') {
-    return;
-  }
+}
+
+/** Kill each session, then redraw once. The unprompted tail every kill path shares. */
+async function killAndRefresh(provider: DtachTreeProvider, sessions: DtachSession[]): Promise<void> {
   for (const s of sessions) {
     await killOne(s);
   }
@@ -861,13 +863,9 @@ async function killAll(provider: DtachTreeProvider): Promise<void> {
     { modal: true },
     'Kill All'
   );
-  if (choice !== 'Kill All') {
-    return;
+  if (choice === 'Kill All') {
+    await killAndRefresh(provider, sessions);
   }
-  for (const s of sessions) {
-    await killOne(s);
-  }
-  provider.refresh();
 }
 
 /** "reaped N stale client(s)" — shared by the manual reap commands. */
@@ -939,15 +937,14 @@ async function restartNow(provider: DtachTreeProvider, session: DtachSession): P
 }
 
 /** Run the armed row's action, re-resolved now in case it was renamed while armed. */
-async function confirmPending(provider: DtachTreeProvider): Promise<void> {
-  const pending = provider.armed();
-  provider.disarm();
+async function confirmPending(provider: DtachTreeProvider, clicked: DtachSession): Promise<void> {
+  const pending = provider.takeArmed(clicked);
   if (!pending) {
-    return; // timed out or vanished between render and click
+    provider.refresh(); // timed out or vanished between render and click
+    return;
   }
   if (pending.action === 'kill') {
-    await killOne(pending.session);
-    provider.refresh();
+    await killAndRefresh(provider, [pending.session]);
   } else {
     await restartNow(provider, pending.session);
   }
@@ -1225,6 +1222,7 @@ export function activate(context: vscode.ExtensionContext): void {
   extensionPath = context.extensionPath;
   const decorations = new DetachedRowDecorations();
   const provider = new DtachTreeProvider(context.extensionUri, decorations);
+  context.subscriptions.push(provider); // clears a pending auto-disarm timer
   const view = vscode.window.createTreeView('dtachSessionsView', {
     treeDataProvider: provider,
     canSelectMany: true,
@@ -1279,8 +1277,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('dtachSessions.restart', (item: SessionItem | DtachSession) =>
       provider.arm(toSession(item), 'restart')
     ),
-    vscode.commands.registerCommand('dtachSessions.confirmPending', () => confirmPending(provider)),
-    vscode.commands.registerCommand('dtachSessions.cancelPending', () => provider.disarm()),
+    vscode.commands.registerCommand('dtachSessions.confirmPending', (item: SessionItem | DtachSession) =>
+      confirmPending(provider, toSession(item))
+    ),
+    vscode.commands.registerCommand('dtachSessions.cancelPending', (item: SessionItem | DtachSession) =>
+      provider.disarm(toSession(item))
+    ),
     vscode.commands.registerCommand('dtachSessions.newSessionHere', (item: SessionItem | DtachSession) =>
       newSessionHere(provider, toSession(item))
     ),

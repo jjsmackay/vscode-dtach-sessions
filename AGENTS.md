@@ -93,8 +93,11 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   timer. The armed row's `contextValue` is `dtachConfirm-<action>`, a prefix
   outside every `dtachSession-` inline clause, so the normal icons drop away with
   no menu edits. Confirm re-resolves the session from `listSessions()` by key,
-  because a rename while armed moves the socket path. Multi-select Kill and Kill
-  All keep the modal.
+  because a rename while armed moves the socket path, and acts only if the
+  clicked row is still the armed one. The armed row is always `[✕ ✓]`, with ✓
+  rightmost in Kill's slot, so a double-click on Kill confirms. That's
+  deliberate: two clicks in one spot, but never one. Multi-select Kill and
+  Kill All keep the modal.
 - Restart = confirm → `killOne` → `createSession(name)`: it composes the kill
   and create paths (fresh hash, fresh terminal, re-runs `startupCommand`); the
   dtach server and its scrollback do not survive.

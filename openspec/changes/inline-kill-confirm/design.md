@@ -26,7 +26,8 @@ VS Code tree rows can't host arbitrary widgets. The levers are `description`,
 
 **Armed state lives in `DtachTreeProvider`.** It holds one `{ key, action,
 timer }` slot, where `key` is the session's hash (`hashOf(basename)`, falling
-back to the socket path for legacy hashless sockets). The hash is
+back to the socket basename for legacy hashless sockets, the same identity
+the detached-row decorations key on). The hash is
 rename-invariant, so a rename while armed doesn't drop or misdirect the arm.
 `arm(session, action)` replaces the slot (clearing the old timer) and refreshes.
 `disarm()` clears it and refreshes. The timer calls `disarm()` after 5 s.
@@ -48,7 +49,8 @@ and `dtachSessions.cancelPending` (`close`) are shown inline on
 and hidden from the Command Palette. Confirm resolves the session **fresh**
 from `listSessions()` by key at confirm time, not from the argument the row was
 built with, because a rename while armed moves the socket path. It then
-disarms and runs the existing kill or restart body. Restart's body is split out
+clears the slot without a redraw (the action refreshes) and runs the existing
+kill or restart body. Restart's body is split out
 of its prompt (`restartNow`) so the composition is unchanged.
 
 **Kill routing.** `dtachSessions.kill` with one item arms. With several items it
@@ -64,10 +66,12 @@ Alternatives rejected:
 
 ## Risks / Trade-offs
 
-- [Confirm icon lands where Kill was, so a fast double-click kills] → Confirm
-  sits at `inline@1` and Cancel at `inline@2`, so the confirm moves left of
-  where Kill (`inline@3`) was. A double-click hits Cancel's area or empty
-  space, not Confirm.
+- [A double-click on Kill confirms] → Intended: the armed row is always
+  `[✕ ✓]` (✕ `inline@2`, ✓ `inline@3`), so ✓ sits where Kill was and two
+  clicks in one place kill. One click still never does. Double-clicking
+  Restart (middle slot) lands on ✕.
+- [A stale ✓/✕ acts on another row] → both commands take the clicked row and
+  act only if it is still the armed one.
 - [Inline icons only show on hover/selection] → The `Kill?` description and the
   changed row icon make the armed state visible without hover.
 - [5 s may be too short on the phone over Remote Control] → One constant; tune
