@@ -488,8 +488,28 @@ export class DetachedRowDecorations implements vscode.FileDecorationProvider {
   }
 }
 
+/** A destructive row action awaiting inline confirmation. */
+export type ArmedAction = 'kill' | 'restart';
+
+/** How long a row stays armed before it disarms by itself. */
+export const ARM_TIMEOUT_MS = 5000;
+
+/**
+ * Rename-invariant identity of a session: its `_<hash>`, or the socket path for
+ * a legacy hashless socket. Keys the armed slot so a rename while armed neither
+ * drops nor misdirects it.
+ */
+export function sessionKey(session: DtachSession): string {
+  return hashOf(path.basename(session.socket)) ?? session.socket;
+}
+
 export class SessionItem extends vscode.TreeItem {
-  constructor(public readonly session: DtachSession, icons?: SessionIcons, status?: SessionStatus) {
+  constructor(
+    public readonly session: DtachSession,
+    icons?: SessionIcons,
+    status?: SessionStatus,
+    armed?: ArmedAction
+  ) {
     super(session.name, vscode.TreeItemCollapsibleState.None);
     const attached = findTerminalForSocket(session) !== undefined;
     // Attach-state in the contextValue gates the per-row inline icons: detached
@@ -556,6 +576,20 @@ export class SessionItem extends vscode.TreeItem {
       title: 'Attach',
       arguments: [session],
     };
+
+    // Armed for inline confirmation: the `dtachConfirm-` prefix falls outside
+    // every `dtachSession-` inline clause, so the row's normal actions give way
+    // to Confirm/Cancel. The icon changes shape (not just colour, which the
+    // selection wash would hide), and a row click does nothing.
+    if (armed) {
+      this.contextValue = `dtachConfirm-${armed}`;
+      this.description = armed === 'kill' ? 'Kill?' : 'Restart?';
+      this.iconPath = new vscode.ThemeIcon(
+        armed === 'kill' ? 'trash' : 'debug-restart',
+        new vscode.ThemeColor('charts.red')
+      );
+      this.command = undefined;
+    }
   }
 }
 
@@ -573,8 +607,54 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
       : {};
   }
 
+  /**
+   * The one row armed for inline Kill/Restart confirmation, if any. Held here,
+   * not on SessionItem, because rows are rebuilt on every refresh.
+   */
+  private armedSlot?: { key: string; action: ArmedAction; timer: ReturnType<typeof setTimeout> };
+
   refresh(): void {
     this._onDidChangeTreeData.fire();
+  }
+
+  /** Arm `session` for `action`, displacing any other armed row. */
+  arm(session: DtachSession, action: ArmedAction): void {
+    this.clearArmed();
+    this.armedSlot = {
+      key: sessionKey(session),
+      action,
+      timer: setTimeout(() => this.disarm(), ARM_TIMEOUT_MS),
+    };
+    this.refresh();
+  }
+
+  /** Drop the armed row (cancel, timeout, or about to run) and redraw. */
+  disarm(): void {
+    if (this.clearArmed()) {
+      this.refresh();
+    }
+  }
+
+  /**
+   * The armed action and its session, resolved fresh from the socket directory
+   * so a rename while armed confirms against the current socket path.
+   */
+  armed(): { session: DtachSession; action: ArmedAction } | undefined {
+    const slot = this.armedSlot;
+    if (!slot) {
+      return undefined;
+    }
+    const session = this.listSessions().find((s) => sessionKey(s) === slot.key);
+    return session ? { session, action: slot.action } : undefined;
+  }
+
+  private clearArmed(): boolean {
+    if (!this.armedSlot) {
+      return false;
+    }
+    clearTimeout(this.armedSlot.timer);
+    this.armedSlot = undefined;
+    return true;
   }
 
   getTreeItem(element: SessionItem): vscode.TreeItem {
@@ -598,7 +678,19 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
     // Re-evaluate detached-row dimming on the same signal as the rows, so
     // attach/detach/reload updates the dim without a manual refresh.
     this.decorations?.sync(rows.map(({ session }) => session));
-    return rows.map(({ session, status }) => new SessionItem(session, this.icons, status));
+    const slot = this.armedSlot;
+    if (slot && !rows.some(({ session }) => sessionKey(session) === slot.key)) {
+      this.clearArmed(); // armed session went away by another route
+    }
+    return rows.map(
+      ({ session, status }) =>
+        new SessionItem(
+          session,
+          this.icons,
+          status,
+          this.armedSlot?.key === sessionKey(session) ? this.armedSlot.action : undefined
+        )
+    );
   }
 
   /**

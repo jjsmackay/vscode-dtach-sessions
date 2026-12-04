@@ -827,7 +827,10 @@ async function killOne(session: DtachSession): Promise<void> {
   findTerminalForSocket(session)?.dispose();
 }
 
-/** Kill one or more selected sessions behind a single confirmation. */
+/**
+ * Kill a multi-selection behind a single modal confirmation. A single session
+ * arms its row for inline confirmation instead (see `confirmPending`).
+ */
 async function killSelected(provider: DtachTreeProvider, sessions: DtachSession[]): Promise<void> {
   if (!sessions.length) {
     return;
@@ -925,22 +928,29 @@ function sessionCwd(session: DtachSession): Promise<string | undefined> {
  * terminal), then create a fresh session under the same name, reopening in the
  * old shell's working directory when it can be resolved. Goes through
  * createSession, so it mints a new hash, opens a new terminal, and runs the
- * configured startupCommand — exactly as a create would. Confirmed first, since
- * it destroys whatever the session was running.
+ * configured startupCommand — exactly as a create would. Only reached through
+ * the row's inline Confirm, since it destroys whatever the session was running.
  */
-async function restart(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
-  const choice = await vscode.window.showWarningMessage(
-    `Restart dtach session "${session.name}"? This terminates the running session and starts a fresh shell.`,
-    { modal: true },
-    'Restart'
-  );
-  if (choice !== 'Restart') {
-    return;
-  }
+async function restartNow(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
   const cwd = await sessionCwd(session); // capture before kill; the proc is gone after
   await killOne(session); // remove the old socket first so the name is free to reuse
   await createSession(provider, session.name, cwd);
   provider.refresh();
+}
+
+/** Run the armed row's action, re-resolved now in case it was renamed while armed. */
+async function confirmPending(provider: DtachTreeProvider): Promise<void> {
+  const pending = provider.armed();
+  provider.disarm();
+  if (!pending) {
+    return; // timed out or vanished between render and click
+  }
+  if (pending.action === 'kill') {
+    await killOne(pending.session);
+    provider.refresh();
+  } else {
+    await restartNow(provider, pending.session);
+  }
 }
 
 /**
@@ -1267,8 +1277,10 @@ export function activate(context: vscode.ExtensionContext): void {
       detach(toSession(item))
     ),
     vscode.commands.registerCommand('dtachSessions.restart', (item: SessionItem | DtachSession) =>
-      restart(provider, toSession(item))
+      provider.arm(toSession(item), 'restart')
     ),
+    vscode.commands.registerCommand('dtachSessions.confirmPending', () => confirmPending(provider)),
+    vscode.commands.registerCommand('dtachSessions.cancelPending', () => provider.disarm()),
     vscode.commands.registerCommand('dtachSessions.newSessionHere', (item: SessionItem | DtachSession) =>
       newSessionHere(provider, toSession(item))
     ),
@@ -1284,6 +1296,10 @@ export function activate(context: vscode.ExtensionContext): void {
       'dtachSessions.kill',
       (item: SessionItem | DtachSession, items?: SessionItem[]) => {
         const selection = items && items.length ? items : [item];
+        if (selection.length === 1) {
+          provider.arm(toSession(selection[0]), 'kill');
+          return;
+        }
         return killSelected(provider, selection.map(toSession));
       }
     ),

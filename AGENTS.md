@@ -86,6 +86,15 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   on detached rows, pause (detach) on attached rows. Restart and Kill show on
   both via a `viewItem =~ /^dtachSession-/` clause. Existing context-menu
   entries gate on `view ==` (not `viewItem`), so they're unaffected by the split.
+- Single-row Kill and Restart confirm **inline**, not modally: the command
+  `arm`s the row, and `confirmPending` / `cancelPending` (inline ✓/✕) resolve
+  it. The armed slot lives in `DtachTreeProvider`, since rows are rebuilt on
+  every refresh. There is one slot, keyed by `sessionKey` (the hash), with a 5 s
+  timer. The armed row's `contextValue` is `dtachConfirm-<action>`, a prefix
+  outside every `dtachSession-` inline clause, so the normal icons drop away with
+  no menu edits. Confirm re-resolves the session from `listSessions()` by key,
+  because a rename while armed moves the socket path. Multi-select Kill and Kill
+  All keep the modal.
 - Restart = confirm → `killOne` → `createSession(name)`: it composes the kill
   and create paths (fresh hash, fresh terminal, re-runs `startupCommand`); the
   dtach server and its scrollback do not survive.

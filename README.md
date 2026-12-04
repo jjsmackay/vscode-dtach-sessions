@@ -96,10 +96,10 @@ or the command palette (search "dtach Sessions").
 | **New Session Here** | Right-click a session row: create a fresh sibling rooted in that session's current working directory (resolved the same way as Restart), joining its name family. |
 | **Rename** | Move the socket and relabel the row and its terminal. The live session survives. |
 | **Detach** | Close this window's terminal but leave the dtach server running. |
-| **Restart** | Terminate the server and open a fresh shell under the same name, re-running `startupCommand`. Scrollback does not survive. |
+| **Restart** | Terminate the server and open a fresh shell under the same name, re-running `startupCommand`. Scrollback does not survive. Confirmed inline: the row turns into `Restart?` with ✓ and ✕ buttons. |
 | **Reap Stale Clients** | Clear orphaned dtach clients wedged on a socket (see below). |
 | **Copy Socket Path** / **Copy Attach Command** | Grab either for scripting or a plain SSH session. |
-| **Kill** | Terminate the server and remove its socket, with confirmation. Select several rows to kill them together, or use **Kill All Sessions**. |
+| **Kill** | Terminate the server and remove its socket. Confirmed inline: the row turns into `Kill?` with ✓ and ✕ buttons, and reverts by itself after 5 seconds. Select several rows to kill them together, or use **Kill All Sessions**; both of those confirm in a dialog. |
 
 Sockets are named `<prefix><name>_<hash>.dtach`. The trailing `_<hash>` is a
 stable id, so a rename moves the socket without losing track of the process, and
@@ -258,7 +258,8 @@ No unit suite. Run through these against a build:
    once, and focus stays put. Fully close and reopen VS Code: the same, with no
    plain-shell tab left behind for either session. Detach one first and only
    the other comes back.
-7. Select several rows → Kill, or Kill All from the `…` menu: all gone.
+7. Select several rows → Kill, or Kill All from the `…` menu: a dialog
+   confirms, then all gone.
 8. Drag-select and right-click copy work natively in the attached terminal.
 9. Kill a session's dtach process without removing its socket
    (`pkill -9 -f _<hash>.dtach`): the row keeps listing, any Claude status badge
@@ -271,6 +272,11 @@ No unit suite. Run through these against a build:
    "New session" a second time creates `<folder>-2`. Edit the input to a custom
    name before accepting "New session": the Attach row(s) stay visible and
    selectable throughout.
+11. Click Kill on a row: no dialog; the row reads `Kill?` with ✓ and ✕. ✕
+   restores it, and so does waiting 5 seconds. Arm it again, then click Kill on
+   another row: the first reverts and the second is armed. ✓ kills it. Restart
+   arms the same way (`Restart?`); rename an armed row before confirming and ✓
+   still acts on the renamed session.
 
 ## Contributing
 
