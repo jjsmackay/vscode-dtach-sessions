@@ -2,12 +2,12 @@
 
 ## 1. Forwarder records the conversation
 
-- [ ] 1.1 In `scripts/claude-status-hook.py` `main()`, merge payload `session_id` and `cwd` (when present and non-empty) into the record `resolve()` returns. Leave `resolve()` pure. Verify by piping `{"session_id":"abc","cwd":"/tmp"}` into the hook with `Stop` from inside a dtach session, and check that `status/<hash>.json` holds `state`, `ts`, `session_id` and `cwd`. Also check that a payload without them writes no such keys.
-- [ ] 1.2 Update the forwarder docstring and the AGENTS.md gotcha on the forwarder to mention the recorded fields. Verify by reading the diff.
+- [x] 1.1 In `scripts/claude-status-hook.py` `main()`, merge payload `session_id` and `cwd` (when present and non-empty) into the record `resolve()` returns. Leave `resolve()` pure. Verify by piping `{"session_id":"abc","cwd":"/tmp"}` into the hook with `Stop` from inside a dtach session, and check that `status/<hash>.json` holds `state`, `ts`, `session_id` and `cwd`. Also check that a payload without them writes no such keys.
+- [x] 1.2 Update the forwarder docstring and the AGENTS.md gotcha on the forwarder to mention the recorded fields. Verify by reading the diff.
 
 ## 2. Status read side
 
-- [ ] 2.1 Extend `SessionStatus` and `readStatuses` in `src/provider.ts` with optional `sessionId` and `cwd`, and add a helper that reads one hash's raw status without `statusFor`'s dead-session suppression. Verify with `npm run compile`.
+- [x] 2.1 Extend `SessionStatus` and `readStatuses` in `src/provider.ts` with optional `sessionId` and `cwd`, and add a helper that reads one hash's raw status without `statusFor`'s dead-session suppression. Verify with `npm run compile`.
 
 ## 3. Branch Session command
 

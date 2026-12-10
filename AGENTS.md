@@ -127,7 +127,9 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   it correlates to a session by walking `/proc` ppids to the dtach master and
   reading the `*.dtach` socket from its cmdline (the same standalone-arg the
   `exec -a` launcher preserves — `argv[0]` relabelling doesn't hide it), then
-  writes `<socketDir>/status/<hash>.json` atomically. No `.dtach` ancestor ⇒
+  writes `<socketDir>/status/<hash>.json` atomically. Every record also carries
+  the payload's `session_id` and `cwd` (omitted when absent; merged in `main()`,
+  so `resolve()` stays pure) for Branch Session. No `.dtach` ancestor ⇒
   cheap no-op. Status is carried in the row **description**, separate from the
   `contextValue` attach-state split above — run-state and attach-state compose
   on a row without either suppressing the other. Provider decays stale

@@ -146,6 +146,12 @@ export interface SessionStatus {
   state: SessionState;
   tool?: string;
   ts: number; // epoch ms of the event that produced this state
+  /** The Claude conversation id from the hook payload (forwarders predating
+   * conversation recording omit it). Branch Session forks this conversation. */
+  sessionId?: string;
+  /** Claude's working directory from the hook payload, where `--resume <id>`
+   * finds the transcript. */
+  cwd?: string;
 }
 
 /**
@@ -191,16 +197,41 @@ export function readStatuses(socketDir: string): Map<string, SessionStatus> {
     if (!f.endsWith('.json')) {
       continue;
     }
-    try {
-      const obj = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-      if (obj && typeof obj.state === 'string' && typeof obj.ts === 'number') {
-        out.set(f.slice(0, -'.json'.length), { state: obj.state, tool: obj.tool, ts: obj.ts });
-      }
-    } catch {
-      // partial read mid-rename, or hand-edited garbage — ignore this file
+    const status = readStatusFile(path.join(dir, f));
+    if (status) {
+      out.set(f.slice(0, -'.json'.length), status);
     }
   }
   return out;
+}
+
+/**
+ * Read one session's recorded status by hash, raw: no dead-session suppression
+ * (`statusFor`) and no decay. For callers that want the record itself rather
+ * than what a row should show — Branch Session forks a conversation recorded
+ * by a master that may since have died.
+ */
+export function readStatus(socketDir: string, hash: string): SessionStatus | undefined {
+  return readStatusFile(path.join(statusDir(socketDir), `${hash}.json`));
+}
+
+/** Parse a status file; undefined when missing, torn mid-rename, or malformed. */
+function readStatusFile(file: string): SessionStatus | undefined {
+  try {
+    const obj = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (obj && typeof obj.state === 'string' && typeof obj.ts === 'number') {
+      return {
+        state: obj.state,
+        tool: obj.tool,
+        ts: obj.ts,
+        sessionId: typeof obj.session_id === 'string' && obj.session_id ? obj.session_id : undefined,
+        cwd: typeof obj.cwd === 'string' && obj.cwd ? obj.cwd : undefined,
+      };
+    }
+  } catch {
+    // missing, partial read mid-rename, or hand-edited garbage
+  }
+  return undefined;
 }
 
 /**
