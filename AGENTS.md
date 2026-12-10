@@ -234,6 +234,20 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   leave a bell nothing is waiting on. It leaves the status *file* alone
   (`removeStatus` fires on kill, where intent is explicit), so the deliberate
   no-decay rule for `waiting`/`done` is untouched.
+- **Branch Session** forks the row's Claude conversation into a new session
+  (`<name>-branch`, deduped) running `claude --resume <id> --fork-session`,
+  sent via `launchMaster`'s `command` **in place of** `startupCommand` (as text,
+  so the interactive PATH finds `claude` and an exit leaves a shell). The id
+  and cwd come from the status file, read raw with `readStatus` — not
+  `statusFor`, whose dead-session suppression would hide exactly the
+  post-reboot case worth recovering. cwd order: recorded `cwd` (where
+  `--resume` finds the transcript), then `sessionCwd`, then default. It is
+  deliberately **not** a `/branch` or `SessionStart source=fork` hook: that
+  event also fires for `--fork-session` launches, so a forwarder that spawned
+  on it would retrigger itself, and it would start processes for every Claude
+  on the host (the forwarder stays a passive sensor). A skill named `branch`
+  would replace the built-in, not wrap it. No recorded id ⇒ refuse with a
+  message naming Install Claude Status Hooks (old forwarders don't record it).
 - Detached rows are dimmed via a `FileDecorationProvider`
   (`DetachedRowDecorations`), **not** a `TreeItem` treatment (VS Code has none):
   it tints the row **label** only and leaves `iconPath` untouched — so a detached

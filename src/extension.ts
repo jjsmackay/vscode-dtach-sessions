@@ -20,6 +20,7 @@ import {
   hashOf,
   statusDir,
   removeStatus,
+  readStatus,
   readStatuses,
   statusFor,
   statusLabel,
@@ -284,16 +285,23 @@ async function showOrCreateTerminal(
  * socket whose master is gone cannot have any either. Returns undefined when an
  * existing terminal for the socket was reused instead, so no master was launched
  * and no startup command ran.
+ *
+ * `command`, when given, is sent INSTEAD of `startupCommand` (Branch Session's
+ * fork command must not be preceded by a second `claude`). It goes through the
+ * shell as text, like `startupCommand`, so the interactive PATH resolves it and
+ * the session falls back to a shell when it exits.
  */
 async function launchMaster(
   session: { name: string; socket: string },
-  cwd?: string
+  cwd?: string,
+  command?: string
 ): Promise<vscode.Terminal | undefined> {
   const { redrawMethod, dtachPath, startupCommand } = config();
   const args = ['-A', session.socket, ...redrawArgs(redrawMethod), SHELL];
   const term = await showOrCreateTerminal(session, args, dtachPath, cwd);
-  if (term && startupCommand) {
-    term.sendText(startupCommand, true);
+  const text = command ?? startupCommand;
+  if (term && text) {
+    term.sendText(text, true);
   }
   return term;
 }
@@ -391,12 +399,14 @@ function validateName(value: string, taken?: Set<string>): string | undefined {
 /**
  * Create a new session named `name` with a fresh hash id and launch it with
  * `dtach -A`. `cwd` sets the shell's working directory. Runs the configured
- * startup command in the new terminal. Returns false if the socket dir can't be made.
+ * startup command in the new terminal, or `command` in its place when given.
+ * Returns false if the socket dir can't be made.
  */
 async function createSession(
   provider: DtachTreeProvider,
   name: string,
-  cwd?: string
+  cwd?: string,
+  command?: string
 ): Promise<boolean> {
   const { socketDir, socketPrefix } = config();
   try {
@@ -412,7 +422,7 @@ async function createSession(
   do {
     socket = path.join(socketDir, `${socketPrefix}${name}_${sessionHash()}.dtach`);
   } while (fs.existsSync(socket));
-  const term = await launchMaster({ name, socket }, cwd);
+  const term = await launchMaster({ name, socket }, cwd, command);
   if (term) {
     refreshWhenReady(provider, socket);
   }
@@ -428,18 +438,20 @@ async function createSession(
  * collision warning — right for a user-chosen name, where a bump means "the name
  * you asked for was taken". Callers whose bump is expected (a family create,
  * where the base always collides with its own source) pass a neutral message so
- * the routine feedback isn't framed as a surprise.
+ * the routine feedback isn't framed as a surprise. `command` replaces
+ * `startupCommand` (see `launchMaster`).
  */
 async function createDeduped(
   provider: DtachTreeProvider,
   name: string,
   cwd?: string,
   bumpNotice: (finalName: string) => string = (finalName) =>
-    `dtach Sessions: "${name}" already exists; created "${finalName}".`
+    `dtach Sessions: "${name}" already exists; created "${finalName}".`,
+  command?: string
 ): Promise<void> {
   const taken = new Set(provider.listSessions().map((s) => s.name));
   const finalName = uniqueName(taken, name);
-  if ((await createSession(provider, finalName, cwd)) && finalName !== name) {
+  if ((await createSession(provider, finalName, cwd, command)) && finalName !== name) {
     vscode.window.showInformationMessage(bumpNotice(finalName));
   }
 }
@@ -970,6 +982,37 @@ async function newSessionHere(provider: DtachTreeProvider, session: DtachSession
   );
 }
 
+/**
+ * "Branch Session": fork the Claude conversation recorded for `session` into a
+ * new session `<name>-branch` (deduped `-branch-2`, …) running
+ * `claude --resume <id> --fork-session` in place of `startupCommand`. The source
+ * session is not touched. Reads the status file raw, bypassing `statusFor`'s
+ * dead-session suppression: after a reboot or OOM kill the transcript is still
+ * on disk, and recovering it without restarting the dead row is the point.
+ * cwd: the recorded Claude cwd (where `--resume` finds the transcript), then the
+ * live shell's cwd, then the default.
+ */
+async function branchSession(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
+  const hash = hashOf(path.basename(session.socket));
+  const status = hash ? readStatus(config().socketDir, hash) : undefined;
+  if (!status?.sessionId) {
+    void vscode.window.showWarningMessage(
+      `dtach Sessions: no Claude conversation is recorded for "${session.name}", so there is ` +
+        `nothing to branch. If Claude is running there, re-run "Install Claude Status Hooks": ` +
+        `forwarders installed before Branch Session don't record the conversation.`
+    );
+    return;
+  }
+  const cwd = status.cwd ?? (await sessionCwd(session));
+  await createDeduped(
+    provider,
+    `${session.name}-branch`,
+    cwd,
+    (finalName) => `dtach Sessions: created "${finalName}".`,
+    `claude --resume ${shellEscape(status.sessionId)} --fork-session`
+  );
+}
+
 // --- Claude status hooks ------------------------------------------------------
 //
 // The status feature shows each session's live Claude run-state on its row. A
@@ -1285,6 +1328,9 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand('dtachSessions.newSessionHere', (item: SessionItem | DtachSession) =>
       newSessionHere(provider, toSession(item))
+    ),
+    vscode.commands.registerCommand('dtachSessions.branchSession', (item: SessionItem | DtachSession) =>
+      branchSession(provider, toSession(item))
     ),
     vscode.commands.registerCommand('dtachSessions.quickSwitch', () => quickSwitch(provider)),
     vscode.commands.registerCommand('dtachSessions.setSortOrder', () => setSortOrder(provider)),

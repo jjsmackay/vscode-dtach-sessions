@@ -128,6 +128,11 @@
         "category": "dtach Sessions"
       },
       {
+        "command": "dtachSessions.branchSession",
+        "title": "Branch Session",
+        "category": "dtach Sessions"
+      },
+      {
         "command": "dtachSessions.detach",
         "title": "Detach (keep session alive)",
         "icon": "media/pause-blue.svg",
@@ -260,14 +265,19 @@
           "group": "1_modify@2"
         },
         {
+          "command": "dtachSessions.branchSession",
+          "when": "view == dtachSessionsView && viewItem =~ /^dtachSession-/",
+          "group": "1_modify@3"
+        },
+        {
           "command": "dtachSessions.detach",
           "when": "view == dtachSessionsView",
-          "group": "1_modify@3"
+          "group": "1_modify@4"
         },
         {
           "command": "dtachSessions.reapStaleClients",
           "when": "view == dtachSessionsView",
-          "group": "1_modify@4"
+          "group": "1_modify@5"
         },
         {
           "command": "dtachSessions.copySocketPath",
@@ -345,6 +355,10 @@
         },
         {
           "command": "dtachSessions.reapStaleClients",
+          "when": "false"
+        },
+        {
+          "command": "dtachSessions.branchSession",
           "when": "false"
         },
         {

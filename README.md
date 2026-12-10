@@ -94,6 +94,7 @@ or the command palette (search "dtach Sessions").
 | **Switch Session** | Fuzzy-find and attach a session without leaving the keyboard. |
 | **Open in Detach Session** | Right-click a folder in the Explorer: pick a listed session to attach, or type a name (defaults to the folder) and create a new one rooted there. Multiple sessions per folder are numbered like **+**. |
 | **New Session Here** | Right-click a session row: create a fresh sibling rooted in that session's current working directory (resolved the same way as Restart), joining its name family. |
+| **Branch Session** | Right-click a session running Claude: fork its conversation into a new session `<name>-branch` (then `-branch-2`, …) that runs `claude --resume <id> --fork-session` in Claude's working directory. The original keeps running untouched. Needs the status hooks (see [Branching a Claude session](#branching-a-claude-session)). |
 | **Rename** | Move the socket and relabel the row and its terminal. The live session survives. |
 | **Detach** | Close this window's terminal but leave the dtach server running. |
 | **Restart** | Terminate the server and open a fresh shell under the same name, re-running `startupCommand`. Scrollback does not survive. Confirmed inline: the row turns into `Restart?` with ✓ and ✕ buttons. |
@@ -148,6 +149,26 @@ Claude reads its hooks at session start.
 
 Linux hosts only, and the forwarder needs `python3` on the host. See the
 [status note](#status-showclaudestatus) for how correlation works.
+
+### Branching a Claude session
+
+Claude's own `/branch` forks a conversation inside the running process, so the
+fork and the original can't run side by side. **Branch Session** on a row runs
+the fork as a separate dtach session instead: the forwarder records the
+conversation id and working directory with each status update, and the new
+session runs `claude --resume <id> --fork-session` there in place of
+`startupCommand`. When the fork exits you're left at a shell in that session.
+
+- It works on detached rows, and on a row whose dtach process has died (host
+  reboot, OOM kill): the conversation is on disk, so you can recover it
+  without restarting the dead row.
+- A row with no recorded conversation refuses with a message. That covers a
+  session where Claude never ran, one where Claude exited cleanly, and a
+  forwarder installed before this feature. **After upgrading the extension,
+  re-run Install Claude Status Hooks** so the forwarder records the id.
+- Per Claude's docs, a forked session does not inherit session-scoped
+  permission approvals or launch flags (`--add-dir`, `--settings`,
+  `--mcp-config` and so on). Pass those again if you need them.
 
 ## Configuration
 
@@ -277,6 +298,18 @@ No unit suite. Run through these against a build:
    another row: the first reverts and the second is armed. ✓ kills it. Restart
    arms the same way (`Restart?`); rename an armed row before confirming and ✓
    still acts on the renamed session.
+12. With the hooks re-installed, run Claude in `api` and send it a prompt, then
+   right-click → Branch Session: a new `api-branch` row opens running the same
+   conversation (its history is there), and `api` is untouched. Branch `api`
+   again: the new row is `api-branch-2`.
+13. With `startupCommand` set to `claude`, Branch Session: the branch runs only
+   the fork command; no second, fresh `claude` starts.
+14. Branch Session on a plain shell session (no Claude ever ran): no session is
+   created, and a message says no conversation is recorded and names Install
+   Claude Status Hooks.
+15. Kill the master of a session running Claude (`pkill -9 -f _<hash>.dtach`),
+   then Branch Session on its row: a branch resumes the conversation, and the
+   dead source row is not restarted.
 
 ## Contributing
 
