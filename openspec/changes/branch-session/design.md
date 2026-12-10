@@ -89,5 +89,5 @@ message explains the case.
 ## Migration Plan
 
 No data migration. Old status files lack the fields, and readers treat them as
-absent. Users re-run Install Claude Hooks after upgrading. Rollback means
+absent. Users re-run Install Claude Status Hooks after upgrading. Rollback means
 reverting. Extra fields in status files are ignored by older readers.

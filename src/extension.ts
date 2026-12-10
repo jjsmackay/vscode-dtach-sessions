@@ -1003,7 +1003,10 @@ async function branchSession(provider: DtachTreeProvider, session: DtachSession)
     );
     return;
   }
-  const cwd = status.cwd ?? (await sessionCwd(session));
+  // The recorded cwd can be gone (e.g. a dead row recovered after the directory
+  // was removed); fall through to the live probe, then the default.
+  const recorded = status.cwd && fs.existsSync(status.cwd) ? status.cwd : undefined;
+  const cwd = recorded ?? (await sessionCwd(session));
   await createDeduped(
     provider,
     `${session.name}-branch`,

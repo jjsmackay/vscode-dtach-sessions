@@ -62,11 +62,16 @@ the default directory.
 - **WHEN** the status records cwd `/home/u/projects/api` and the user branches the session
 - **THEN** the branch's shell starts in `/home/u/projects/api`
 
+#### Scenario: Recorded cwd no longer exists
+
+- **WHEN** the recorded cwd has been deleted since it was recorded and the user branches the session
+- **THEN** the branch falls back to the source session's working directory, or the default, and still launches
+
 ### Requirement: Branch refused without a recorded conversation
 
 When the row's status records no conversation id, Branch Session SHALL create
 no session and SHALL show a message saying no Claude conversation is recorded
-for that session. The message SHALL tell the user that Install Claude Hooks
+for that session. The message SHALL tell the user that Install Claude Status Hooks
 must be re-run if the installed forwarder predates conversation-id recording.
 
 #### Scenario: No Claude ever ran
@@ -77,7 +82,7 @@ must be re-run if the installed forwarder predates conversation-id recording.
 #### Scenario: Old forwarder
 
 - **WHEN** the status file has a state but no conversation id
-- **THEN** no session is created and the message tells the user to re-run Install Claude Hooks
+- **THEN** no session is created and the message tells the user to re-run Install Claude Status Hooks
 
 ### Requirement: Branch from a dead session
 

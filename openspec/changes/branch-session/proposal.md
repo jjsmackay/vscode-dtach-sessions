@@ -27,7 +27,7 @@ conversation into a new process. Every hook payload already carries the
 - When no `session_id` is recorded for the row, Branch Session creates nothing
   and says why. That covers Claude never running there, Claude having exited,
   and a forwarder installed before this change. The last case points the user
-  to **Install Claude Hooks**.
+  to **Install Claude Status Hooks**.
 - Not in scope: wrapping or shadowing `/branch`, and a companion `/dbranch`
   skill (possible later via `${CLAUDE_SESSION_ID}` substitution, but separate).
 
@@ -47,7 +47,7 @@ conversation into a new process. Every hook payload already carries the
 ## Impact
 
 - `scripts/claude-status-hook.py`: `resolve()` / `main()` add two payload
-  fields to the record. Existing installs need Install Claude Hooks re-run.
+  fields to the record. Existing installs need Install Claude Status Hooks re-run.
 - `src/provider.ts`: `SessionStatus` and `readStatuses` carry `sessionId` and
   `cwd`.
 - `src/extension.ts`: new `branchSession` handler. `launchMaster` gains an
