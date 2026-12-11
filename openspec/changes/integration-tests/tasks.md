@@ -39,7 +39,7 @@
 
 ## 7. Integration check
 
-- [ ] 7.1 Run `xvfb-run -a npm test` three times in a row on the dev host with no failures and no leftover dtach processes or temp trees, and confirm the real `~/.dtach-sessions` and `~/.claude/settings.json` are byte-identical before and after
+- [x] 7.1 Run `xvfb-run -a npm test` three times in a row on the dev host with no failures and no leftover dtach processes or temp trees, and confirm the real `~/.dtach-sessions` and `~/.claude/settings.json` are byte-identical before and after
 
 ## Workflow follow-up
 
