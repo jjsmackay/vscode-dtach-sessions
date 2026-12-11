@@ -29,8 +29,8 @@
 
 ## 5. Claude hooks and fork
 
-- [ ] 5.1 Hooks: Install Claude Hooks against the temp `~/.claude/settings.json` (pre-seeded with an unrelated hook) copies the forwarder to `~/.dtach-sessions/hook` and merges entries once even when run twice; Uninstall removes only ours; verify the test passes
-- [ ] 5.2 If `fork-session` is archived on `main`, rebase onto it and add fork tests (checks 12-15) with a stub `claude` on the test `PATH` that records argv, fabricated status files with `session_id`, `transcript_path` and `cwd`, and assertions on the recorded argv, the `⑂ <source>` lineage after source rename and kill, the no-conversation and no-prompt refusals, and a dead source not restarting; verify the tests pass. If it is not yet archived, record the fork checks as a follow-up in the PR comment instead
+- [x] 5.1 Hooks: Install Claude Hooks against the temp `~/.claude/settings.json` (pre-seeded with an unrelated hook) copies the forwarder to `~/.dtach-sessions/hook` and merges entries once even when run twice; Uninstall removes only ours; verify the test passes
+- [x] 5.2 If `fork-session` is archived on `main`, rebase onto it and add fork tests (checks 12-15) with a stub `claude` on the test `PATH` that records argv, fabricated status files with `session_id`, `transcript_path` and `cwd`, and assertions on the recorded argv, the `⑂ <source>` lineage after source rename and kill, the no-conversation and no-prompt refusals, and a dead source not restarting; verify the tests pass. If it is not yet archived, record the fork checks as a follow-up in the PR comment instead
 
 ## 6. CI and docs
 
@@ -45,3 +45,4 @@
 
 - Open the PR as `ci: add an integration test suite` (or `test:` if CONTRIBUTING gains that type), archive the change in the PR before merge.
 - After a week of green runs, decide whether the test job becomes a required check on `main`.
+- Fork checks 12-15 (task 5.2) are a follow-up: `fork-session` was not on `main` when this was applied (ruling 2). Once it lands, add them per 5.2 and note the follow-up in the PR comment.
