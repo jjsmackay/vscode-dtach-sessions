@@ -159,6 +159,35 @@ function stubPrompts(): void {
   prompts = p;
 }
 
+/** Record every QuickPick the extension creates (the folder picker uses
+ * createQuickPick, not showQuickPick), handing back the real instances. */
+export function captureQuickPicks(): vscode.QuickPick<any>[] {
+  assert.ok(sandbox, 'captureQuickPicks outside a test');
+  const picks: vscode.QuickPick<any>[] = [];
+  const real = vscode.window.createQuickPick.bind(vscode.window);
+  sandbox.stub(vscode.window, 'createQuickPick').callsFake(() => {
+    const qp = real();
+    picks.push(qp);
+    return qp;
+  });
+  return picks;
+}
+
+/** Accept the active item of the open QuickPick, retrying until `done`
+ * settles: the picker may not be showing yet when the first accept runs. */
+export async function acceptUntil(done: Thenable<unknown>, what: string): Promise<void> {
+  let settled = false;
+  void Promise.resolve(done).finally(() => (settled = true));
+  await waitFor(async () => {
+    if (!settled) {
+      await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+      await sleep(200);
+    }
+    return settled;
+  }, what);
+  await done;
+}
+
 /** Every message text passed to a stub. */
 export function messages(stub: sinon.SinonStub): string[] {
   return stub.getCalls().map((c) => String(c.args[0]));

@@ -23,9 +23,9 @@
 
 ## 4. Liveness, folder picker, inline confirm (README 9-11)
 
-- [ ] 4.1 Dead master (check 9): write a `waiting` status file for a session, `pkill -9` its master, assert the row still lists with no status in its description, attach, and assert the same `_<hash>.dtach` is bound again, the information notice fired, and no warning mentions `dtachSessions.dtachPath`; verify the test passes
-- [ ] 4.2 Open in folder (check 10): capture the QuickPick via a wrapped `createQuickPick`, assert items for a folder with and without a session, accept "New session" twice and assert `<folder>` then `<folder>-2`, and assert Attach items stay present after editing `value`; verify the test passes
-- [ ] 4.3 Inline confirm (check 11): Kill arms the row (`Kill?`, `dtachConfirm-kill`) with no modal call; cancel restores it; the 5 s timeout restores it; arming another row disarms the first; confirm kills; rename an armed row then confirm acts on the renamed session; Restart arms as `Restart?` and confirm yields a fresh hash; verify the test passes
+- [x] 4.1 Dead master (check 9): write a `waiting` status file for a session, `pkill -9` its master, assert the row still lists with no status in its description, attach, and assert the same `_<hash>.dtach` is bound again, the information notice fired, and no warning mentions `dtachSessions.dtachPath`; verify the test passes
+- [x] 4.2 Open in folder (check 10): capture the QuickPick via a wrapped `createQuickPick`, assert items for a folder with and without a session, accept "New session" twice and assert `<folder>` then `<folder>-2`, and assert Attach items stay present after editing `value`; verify the test passes
+- [x] 4.3 Inline confirm (check 11): Kill arms the row (`Kill?`, `dtachConfirm-kill`) with no modal call; cancel restores it; the 5 s timeout restores it; arming another row disarms the first; confirm kills; rename an armed row then confirm acts on the renamed session; Restart arms as `Restart?` and confirm yields a fresh hash; verify the test passes
 
 ## 5. Claude hooks and fork
 
