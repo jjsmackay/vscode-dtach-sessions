@@ -131,7 +131,7 @@ version already ran them.
 ## Risks / Trade-offs
 
 - [Terminal timing under xvfb is slow or flaky] → every wait is a
-  `waitFor` with a generous timeout (10 s); CI retries a failed spec once via
+  `waitFor` with a generous timeout (10 s); CI (only) retries a failed spec once via
   mocha `retries(1)`, and a flaky test is fixed or demoted to the manual list,
   not left retrying.
 - [`sinon` stubs miss if the API object is not shared] → the first test
