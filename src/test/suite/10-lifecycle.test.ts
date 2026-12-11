@@ -53,10 +53,13 @@ describe('lifecycle (README checks 1-5, 7)', () => {
     const term = await waitFor(() => terminalFor(socket), 'attach terminal');
     const pid = await waitFor(() => term.processId, 'terminal pid');
     // bash `exec -a` replaces itself with dtach, so the terminal pid is the client.
+    // Wait on argv[0]: before the exec, the launcher bash's own argv already
+    // carries `-a` and the socket, so matching on those alone races the exec.
     const argv = await waitFor(() => {
       const a = cmdline(pid);
-      return a.includes('-a') && a.includes(socket) ? a : undefined;
-    }, 'terminal pid to exec into a dtach -a client');
+      return a[0] === name ? a : undefined;
+    }, 'terminal pid to exec into the relabelled dtach client');
+    assert.ok(argv.includes('-a') && argv.includes(socket), 'terminal pid is not a dtach -a client');
     assert.ok(!argv.includes('-A'), 'terminal pid is the master, not a client');
     assert.strictEqual(argv[0], name, 'argv[0] should be relabelled to the session name');
     await waitFor(
@@ -83,7 +86,7 @@ describe('lifecycle (README checks 1-5, 7)', () => {
     await vscode.commands.executeCommand('dtachSessions.attach', await session(name));
     const term = await waitFor(() => terminalFor(socket), 'attach terminal');
     const pid = await waitFor(() => term.processId, 'terminal pid');
-    await waitFor(() => cmdline(pid).includes('-a'), 'attach client');
+    await waitFor(() => cmdline(pid)[0] === name, 'attach client exec');
     // Give a (wrongly) replayed command time to land before checking it didn't.
     await sleep(1500);
     assert.strictEqual(fs.statSync(marker).mtimeMs, before, 'attach re-ran startupCommand');
