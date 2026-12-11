@@ -10,9 +10,13 @@ acceptance checks.
 ```sh
 npm run compile   # tsc -p ./  ->  out/   (also runs on vscode:prepublish)
 npm run watch     # tsc -watch
+xvfb-run -a npm test       # integration suite in real VS Code (VSCODE_VERSION=1.90.0 for the floor)
 npx @vscode/vsce package   # -> dtach-sessions-<version>.vsix
 ```
-No test suite; verify against the acceptance checks in `README.md`.
+`npm test` needs Linux with `dtach`, `xvfb`, `python3` and `lsof`. It covers the
+automated checks in `README.md` § Verifying a build; the manual ones there
+(icons, tab titles, reload/restart, terminal selection, dimming) still need a
+human on a Remote-SSH host.
 
 ## Architecture
 - `src/extension.ts` — command handlers + orchestration (create/attach/rename/
@@ -24,6 +28,11 @@ No test suite; verify against the acceptance checks in `README.md`.
 - `scripts/claude-status-hook.py` — the bundled Claude hook forwarder (shipped in
   the `.vsix`; copied to `~/.dtach-sessions/hook` on install). Stand-alone; no
   knowledge of VS Code config.
+- `src/test/` — integration suite. `runTest.ts` launches VS Code with a temp
+  `HOME` (so the default socket dir and `~/.claude` are throwaway);
+  `suite/*.test.ts` drive commands and assert on rows and host state;
+  `helpers.ts` holds the prompt stubs and waits. Tests reach the live provider
+  through `activate()`'s return value, `{ provider }`.
 Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
 
 ## Workflow

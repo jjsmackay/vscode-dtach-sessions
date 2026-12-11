@@ -35,7 +35,7 @@
 ## 6. CI and docs
 
 - [ ] 6.1 Add `.github/workflows/test.yml` (pull_request and push to `main`, `ubuntu-latest`, matrix `VSCODE_VERSION` 1.90.0 and stable, apt `dtach xvfb`, `npm ci`, `xvfb-run -a npm test`, cache `.vscode-test/`); verify both matrix legs pass on the PR
-- [ ] 6.2 Update README "Verifying a build" to run `npm test` first and keep a manual list for checks 2 (icon), 4 (tab relabel), 6, 8 and visual dimming; update CONTRIBUTING "Build and verify" and AGENTS.md (drop "No test suite", add the `npm test` command and host packages); verify the documented commands run as written
+- [x] 6.2 Update README "Verifying a build" to run `npm test` first and keep a manual list for checks 2 (icon), 4 (tab relabel), 6, 8 and visual dimming; update CONTRIBUTING "Build and verify" and AGENTS.md (drop "No test suite", add the `npm test` command and host packages); verify the documented commands run as written
 
 ## 7. Integration check
 
