@@ -5,7 +5,8 @@ Registered as a Claude Code hook under each lifecycle event. Correlates the
 firing hook to a dtach session by walking /proc ancestors to the dtach master
 process (whose argv carries the *.dtach socket path), then writes the session's
 current run-state to <socket-dir>/status/<hash>.json, together with the hook
-payload's Claude conversation ``session_id`` and ``cwd`` when present (read by
+payload's Claude conversation ``session_id``, ``transcript_path`` and ``cwd``
+when present (read by
 the extension's Branch Session command). It derives the status
 directory from the socket it finds, so it needs no configuration and stays
 correct even when dtachSessions.socketDir is customised.
@@ -123,7 +124,7 @@ def main():
     # (`claude --resume <session_id> --fork-session` in `cwd`). Written on every
     # record, so it tracks /clear, /branch and /resume in place; absent fields
     # are omitted rather than written empty.
-    for key in ("session_id", "cwd"):
+    for key in ("session_id", "transcript_path", "cwd"):
         val = payload.get(key)
         if isinstance(val, str) and val:
             rec[key] = val

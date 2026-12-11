@@ -84,6 +84,18 @@ must be re-run if the installed forwarder predates conversation-id recording.
 - **WHEN** the status file has a state but no conversation id
 - **THEN** no session is created and the message tells the user to re-run Install Claude Status Hooks
 
+### Requirement: Branch refused before the first prompt
+
+When the status records a transcript path and no file exists there, Branch
+Session SHALL create no session and SHALL show a message telling the user to
+send Claude a prompt first. Claude writes the transcript on the first prompt,
+so a never-prompted conversation cannot be resumed.
+
+#### Scenario: Claude started but never prompted
+
+- **WHEN** Claude has started in `api` (status idle, transcript file absent) and the user runs Branch Session
+- **THEN** no session is created and the message says to send a prompt first
+
 ### Requirement: Branch from a dead session
 
 Branch Session SHALL use the recorded conversation id even when the source

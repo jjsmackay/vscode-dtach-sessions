@@ -149,6 +149,9 @@ export interface SessionStatus {
   /** The Claude conversation id from the hook payload (forwarders predating
    * conversation recording omit it). Branch Session forks this conversation. */
   sessionId?: string;
+  /** The conversation's transcript file. Claude writes it on the first prompt,
+   * so a fresh, never-prompted Claude has an id but nothing to resume. */
+  transcriptPath?: string;
   /** Claude's working directory from the hook payload, where `--resume <id>`
    * finds the transcript. */
   cwd?: string;
@@ -225,6 +228,8 @@ function readStatusFile(file: string): SessionStatus | undefined {
         tool: obj.tool,
         ts: obj.ts,
         sessionId: typeof obj.session_id === 'string' && obj.session_id ? obj.session_id : undefined,
+        transcriptPath:
+          typeof obj.transcript_path === 'string' && obj.transcript_path ? obj.transcript_path : undefined,
         cwd: typeof obj.cwd === 'string' && obj.cwd ? obj.cwd : undefined,
       };
     }

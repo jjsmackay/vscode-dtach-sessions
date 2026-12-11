@@ -1003,6 +1003,16 @@ async function branchSession(provider: DtachTreeProvider, session: DtachSession)
     );
     return;
   }
+  // Claude writes the transcript on the first prompt: a freshly started Claude
+  // has an id but no conversation, and `--resume` fails with "No conversation
+  // found". Only checkable when the forwarder recorded the path.
+  if (status.transcriptPath && !fs.existsSync(status.transcriptPath)) {
+    void vscode.window.showWarningMessage(
+      `dtach Sessions: Claude in "${session.name}" has no saved conversation yet. ` +
+        `Send it a prompt first, then branch.`
+    );
+    return;
+  }
   // The recorded cwd can be gone (e.g. a dead row recovered after the directory
   // was removed); fall through to the live probe, then the default.
   const recorded = status.cwd && fs.existsSync(status.cwd) ? status.cwd : undefined;

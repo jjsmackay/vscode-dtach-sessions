@@ -5,7 +5,7 @@
 ### Requirement: Forwarder records the Claude conversation id and cwd
 
 Whenever the forwarder writes a status file, it SHALL also record the hook
-payload's `session_id` and `cwd` when the payload carries them, and SHALL omit
+payload's `session_id`, `transcript_path` and `cwd` when the payload carries them, and SHALL omit
 either field when absent. Events that leave the status file untouched SHALL
 leave these fields untouched too.
 

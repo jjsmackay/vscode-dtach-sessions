@@ -307,6 +307,8 @@ No unit suite. Run through these against a build:
 14. Branch Session on a plain shell session (no Claude ever ran): no session is
    created, and a message says no conversation is recorded and names Install
    Claude Status Hooks.
+   Start Claude in a session but send no prompt, then Branch Session: no session
+   is created, and a message says to send a prompt first.
 15. Kill the master of a session running Claude (`pkill -9 -f _<hash>.dtach`),
    then Branch Session on its row: a branch resumes the conversation, and the
    dead source row is not restarted.
