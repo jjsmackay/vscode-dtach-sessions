@@ -127,7 +127,9 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   it correlates to a session by walking `/proc` ppids to the dtach master and
   reading the `*.dtach` socket from its cmdline (the same standalone-arg the
   `exec -a` launcher preserves — `argv[0]` relabelling doesn't hide it), then
-  writes `<socketDir>/status/<hash>.json` atomically. No `.dtach` ancestor ⇒
+  writes `<socketDir>/status/<hash>.json` atomically. Every record also carries
+  the payload's `session_id` and `cwd` (omitted when absent; merged in `main()`,
+  so `resolve()` stays pure) for Fork Session. No `.dtach` ancestor ⇒
   cheap no-op. Status is carried in the row **description**, separate from the
   `contextValue` attach-state split above — run-state and attach-state compose
   on a row without either suppressing the other. Provider decays stale
@@ -232,6 +234,32 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   leave a bell nothing is waiting on. It leaves the status *file* alone
   (`removeStatus` fires on kill, where intent is explicit), so the deliberate
   no-decay rule for `waiting`/`done` is untouched.
+- **Fork Session** forks the row's Claude conversation into a new session
+  (name prompted, prefilled `uniqueName(familyBase(name))`) running `claude --resume <id> --fork-session`,
+  sent via `launchMaster`'s `command` **in place of** `startupCommand` (as text,
+  so the interactive PATH finds `claude` and an exit leaves a shell). The id
+  and cwd come from the status file, read raw with `readStatus` — not
+  `statusFor`, whose dead-session suppression would hide exactly the
+  post-reboot case worth recovering. cwd order: recorded `cwd` (where
+  `--resume` finds the transcript), then `sessionCwd`, then default. It is
+  deliberately **not** a `/branch` or `SessionStart source=fork` hook: that
+  event also fires for `--fork-session` launches, so a forwarder that spawned
+  on it would retrigger itself, and it would start processes for every Claude
+  on the host (the forwarder stays a passive sensor). A skill named `branch`
+  would replace the built-in, not wrap it. No recorded id ⇒ refuse with a
+  message naming Install Claude Status Hooks (old forwarders don't record it).
+  Recorded `transcript_path` missing ⇒ refuse too: Claude writes the transcript
+  on the first prompt, so an unprompted Claude has an id `--resume` can't find.
+  Named Fork, not Branch, to match Claude: `/branch` moves you into the copy,
+  `/fork` and this keep you in the original.
+- Fork **lineage** is ours alone: `--fork-session` transcripts carry no
+  parent link (the copied messages keep their uuids, nothing more). Fork
+  Session writes `<socketDir>/lineage/<childHash>.json` `{parent, parentName}`;
+  `getChildren` resolves `parent` (a hash, so renames don't break it) to the
+  current name, falling back to `parentName` once the parent is gone. Kill
+  removes the killed session's own lineage file (as with status); a restart
+  mints a new hash, which is right: a restarted fork runs `startupCommand`, so
+  it isn't a fork any more.
 - Detached rows are dimmed via a `FileDecorationProvider`
   (`DetachedRowDecorations`), **not** a `TreeItem` treatment (VS Code has none):
   it tints the row **label** only and leaves `iconPath` untouched — so a detached

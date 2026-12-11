@@ -4,7 +4,10 @@
 Registered as a Claude Code hook under each lifecycle event. Correlates the
 firing hook to a dtach session by walking /proc ancestors to the dtach master
 process (whose argv carries the *.dtach socket path), then writes the session's
-current run-state to <socket-dir>/status/<hash>.json. It derives the status
+current run-state to <socket-dir>/status/<hash>.json, together with the hook
+payload's Claude conversation ``session_id``, ``transcript_path`` and ``cwd``
+when present (read by
+the extension's Fork Session command). It derives the status
 directory from the socket it finds, so it needs no configuration and stays
 correct even when dtachSessions.socketDir is customised.
 
@@ -111,10 +114,20 @@ def main():
         payload = json.load(sys.stdin) or {}
     except (ValueError, OSError):
         payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
 
     rec = resolve(event, payload)
     if rec is None:
         return  # unmapped event, or a Notification subtype that must not escalate
+    # Record the conversation alongside the state so Fork Session can fork it
+    # (`claude --resume <session_id> --fork-session` in `cwd`). Written on every
+    # record, so it tracks /clear, /branch and /resume in place; absent fields
+    # are omitted rather than written empty.
+    for key in ("session_id", "transcript_path", "cwd"):
+        val = payload.get(key)
+        if isinstance(val, str) and val:
+            rec[key] = val
     rec["ts"] = int(time.time() * 1000)
 
     try:

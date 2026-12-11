@@ -20,6 +20,9 @@ import {
   hashOf,
   statusDir,
   removeStatus,
+  removeLineage,
+  writeLineage,
+  readStatus,
   readStatuses,
   statusFor,
   statusLabel,
@@ -284,16 +287,23 @@ async function showOrCreateTerminal(
  * socket whose master is gone cannot have any either. Returns undefined when an
  * existing terminal for the socket was reused instead, so no master was launched
  * and no startup command ran.
+ *
+ * `command`, when given, is sent INSTEAD of `startupCommand` (Fork Session's
+ * fork command must not be preceded by a second `claude`). It goes through the
+ * shell as text, like `startupCommand`, so the interactive PATH resolves it and
+ * the session falls back to a shell when it exits.
  */
 async function launchMaster(
   session: { name: string; socket: string },
-  cwd?: string
+  cwd?: string,
+  command?: string
 ): Promise<vscode.Terminal | undefined> {
   const { redrawMethod, dtachPath, startupCommand } = config();
   const args = ['-A', session.socket, ...redrawArgs(redrawMethod), SHELL];
   const term = await showOrCreateTerminal(session, args, dtachPath, cwd);
-  if (term && startupCommand) {
-    term.sendText(startupCommand, true);
+  const text = command ?? startupCommand;
+  if (term && text) {
+    term.sendText(text, true);
   }
   return term;
 }
@@ -391,13 +401,15 @@ function validateName(value: string, taken?: Set<string>): string | undefined {
 /**
  * Create a new session named `name` with a fresh hash id and launch it with
  * `dtach -A`. `cwd` sets the shell's working directory. Runs the configured
- * startup command in the new terminal. Returns false if the socket dir can't be made.
+ * startup command in the new terminal, or `command` in its place when given.
+ * Returns the new socket path, or undefined if the socket dir can't be made.
  */
 async function createSession(
   provider: DtachTreeProvider,
   name: string,
-  cwd?: string
-): Promise<boolean> {
+  cwd?: string,
+  command?: string
+): Promise<string | undefined> {
   const { socketDir, socketPrefix } = config();
   try {
     fs.mkdirSync(socketDir, { recursive: true });
@@ -405,18 +417,18 @@ async function createSession(
     vscode.window.showErrorMessage(
       `dtach Sessions: cannot create socket directory ${socketDir}: ${(err as Error).message}`
     );
-    return false;
+    return undefined;
   }
   // Embed a rename-invariant hash; regenerate on the rare same-name collision.
   let socket: string;
   do {
     socket = path.join(socketDir, `${socketPrefix}${name}_${sessionHash()}.dtach`);
   } while (fs.existsSync(socket));
-  const term = await launchMaster({ name, socket }, cwd);
+  const term = await launchMaster({ name, socket }, cwd, command);
   if (term) {
     refreshWhenReady(provider, socket);
   }
-  return true;
+  return socket;
 }
 
 /**
@@ -428,18 +440,20 @@ async function createSession(
  * collision warning — right for a user-chosen name, where a bump means "the name
  * you asked for was taken". Callers whose bump is expected (a family create,
  * where the base always collides with its own source) pass a neutral message so
- * the routine feedback isn't framed as a surprise.
+ * the routine feedback isn't framed as a surprise. `command` replaces
+ * `startupCommand` (see `launchMaster`).
  */
 async function createDeduped(
   provider: DtachTreeProvider,
   name: string,
   cwd?: string,
   bumpNotice: (finalName: string) => string = (finalName) =>
-    `dtach Sessions: "${name}" already exists; created "${finalName}".`
+    `dtach Sessions: "${name}" already exists; created "${finalName}".`,
+  command?: string
 ): Promise<void> {
   const taken = new Set(provider.listSessions().map((s) => s.name));
   const finalName = uniqueName(taken, name);
-  if ((await createSession(provider, finalName, cwd)) && finalName !== name) {
+  if ((await createSession(provider, finalName, cwd, command)) && finalName !== name) {
     vscode.window.showInformationMessage(bumpNotice(finalName));
   }
 }
@@ -821,6 +835,7 @@ async function killOne(session: DtachSession): Promise<void> {
   const hash = hashOf(path.basename(session.socket));
   if (hash) {
     removeStatus(config().socketDir, hash);
+    removeLineage(config().socketDir, hash);
   }
 
   // Close the now-dead terminal so a stale tab does not linger.
@@ -968,6 +983,75 @@ async function newSessionHere(provider: DtachTreeProvider, session: DtachSession
     cwd,
     (finalName) => `dtach Sessions: created "${finalName}".`
   );
+}
+
+/**
+ * "Fork Session": fork the Claude conversation recorded for `session` into a
+ * new session (name prompted, prefilled with the next family sibling) running
+ * `claude --resume <id> --fork-session` in place of `startupCommand`, and record
+ * its parent for the row's ⑂ hint (Claude stores no fork link). The source
+ * session is not touched. Reads the status file raw, bypassing `statusFor`'s
+ * dead-session suppression: after a reboot or OOM kill the transcript is still
+ * on disk, and recovering it without restarting the dead row is the point.
+ * cwd: the recorded Claude cwd (where `--resume` finds the transcript), then the
+ * live shell's cwd, then the default.
+ */
+async function forkSession(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
+  const hash = hashOf(path.basename(session.socket));
+  const status = hash ? readStatus(config().socketDir, hash) : undefined;
+  if (!status?.sessionId) {
+    void vscode.window.showWarningMessage(
+      `dtach Sessions: no Claude conversation is recorded for "${session.name}", so there is ` +
+        `nothing to fork. If Claude is running there, re-run "Install Claude Status Hooks": ` +
+        `forwarders installed before Fork Session don't record the conversation.`
+    );
+    return;
+  }
+  // Claude writes the transcript on the first prompt: a freshly started Claude
+  // has an id but no conversation, and `--resume` fails with "No conversation
+  // found". Only checkable when the forwarder recorded the path.
+  if (status.transcriptPath && !fs.existsSync(status.transcriptPath)) {
+    void vscode.window.showWarningMessage(
+      `dtach Sessions: Claude in "${session.name}" has no saved conversation yet. ` +
+        `Send it a prompt first, then fork.`
+    );
+    return;
+  }
+  // Prompt like create, prefilled with the next free family sibling (`api` →
+  // `api-2`): the ⑂ lineage hint, not the name, says it's a fork.
+  const taken = new Set(provider.listSessions().map((s) => s.name));
+  const input = await vscode.window.showInputBox({
+    prompt: `Fork "${session.name}" into a new session named`,
+    value: uniqueName(taken, familyBase(session.name)),
+    validateInput: (value) => validateName(value),
+  });
+  if (!input) {
+    return;
+  }
+  const finalName = uniqueName(new Set(provider.listSessions().map((s) => s.name)), input);
+  // The recorded cwd can be gone (e.g. a dead row recovered after the directory
+  // was removed); fall through to the live probe, then the default.
+  const recorded = status.cwd && fs.existsSync(status.cwd) ? status.cwd : undefined;
+  const cwd = recorded ?? (await sessionCwd(session));
+  const socket = await createSession(
+    provider,
+    finalName,
+    cwd,
+    `claude --resume ${shellEscape(status.sessionId)} --fork-session`
+  );
+  if (!socket) {
+    return;
+  }
+  const childHash = hashOf(path.basename(socket));
+  if (hash && childHash) {
+    writeLineage(config().socketDir, childHash, { parent: hash, parentName: session.name });
+    provider.refresh();
+  }
+  if (finalName !== input) {
+    vscode.window.showInformationMessage(
+      `dtach Sessions: "${input}" already exists; created "${finalName}".`
+    );
+  }
 }
 
 // --- Claude status hooks ------------------------------------------------------
@@ -1285,6 +1369,9 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand('dtachSessions.newSessionHere', (item: SessionItem | DtachSession) =>
       newSessionHere(provider, toSession(item))
+    ),
+    vscode.commands.registerCommand('dtachSessions.forkSession', (item: SessionItem | DtachSession) =>
+      forkSession(provider, toSession(item))
     ),
     vscode.commands.registerCommand('dtachSessions.quickSwitch', () => quickSwitch(provider)),
     vscode.commands.registerCommand('dtachSessions.setSortOrder', () => setSortOrder(provider)),
