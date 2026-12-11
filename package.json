@@ -128,8 +128,8 @@
         "category": "dtach Sessions"
       },
       {
-        "command": "dtachSessions.branchSession",
-        "title": "Branch Session",
+        "command": "dtachSessions.forkSession",
+        "title": "Fork Session",
         "category": "dtach Sessions"
       },
       {
@@ -265,7 +265,7 @@
           "group": "1_modify@2"
         },
         {
-          "command": "dtachSessions.branchSession",
+          "command": "dtachSessions.forkSession",
           "when": "view == dtachSessionsView && viewItem =~ /^dtachSession-/",
           "group": "1_modify@3"
         },
@@ -358,7 +358,7 @@
           "when": "false"
         },
         {
-          "command": "dtachSessions.branchSession",
+          "command": "dtachSessions.forkSession",
           "when": "false"
         },
         {

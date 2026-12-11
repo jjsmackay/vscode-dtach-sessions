@@ -17,7 +17,7 @@ See proposal.md for why. The relevant current state:
 ## Goals / Non-Goals
 
 **Goals:**
-- Branch Session is built from existing pieces: one new handler, one optional
+- Fork Session is built from existing pieces: one new handler, one optional
   parameter on `launchMaster`, and two extra fields in the status record.
 - The forwarder stays a passive sensor and never starts a process.
 
@@ -57,14 +57,27 @@ only covers old-forwarder files and stays best-effort.
 
 **Read the status file directly, bypassing `statusFor`'s dead-session
 suppression.** After a host reboot, the status file of a killed session still
-holds the id, and the transcript is on disk. That is the case where branching
+holds the id, and the transcript is on disk. That is the case where forking
 is most useful: the user recovers the conversation without restarting the dead
 row.
 
-**Name: `${session.name}-branch` via `createDeduped`**, with a neutral bump
-notice as `newSessionHere` uses, since repeat branches are expected. We don't
-use `familyBase`: `api-2-branch` describes where a branch came from better than
-`api-branch` does.
+**Name: prompted, prefilled `uniqueName(taken, familyBase(name))`.** Same
+input box and `validateName` as create, deduped again on accept in case the
+name was taken meanwhile. A fork is a sibling (`api` → `api-2`), not a
+`-fork` suffix: the lineage hint carries the provenance, so the name doesn't
+have to.
+
+**Lineage in `<socketDir>/lineage/<childHash>.json` = `{parent, parentName}`.**
+Claude's `--fork-session` transcript has no parent field (copied messages keep
+their uuids, nothing more), so we record the link when we create the fork.
+Keyed by hash both ways, so renames don't break it; `getChildren` resolves the
+parent hash to its current name and falls back to `parentName` once the parent
+is gone. A separate directory rather than a field in the status file: the
+forwarder owns and rewrites status files on every event, and removes them on
+SessionEnd. Kill removes the child's own lineage file. A restart mints a new
+hash, which drops the hint: correct, since a restarted fork runs
+`startupCommand` and isn't a fork any more. Shown trailing the description
+(`… · ⑂ api`) because the badge leads and the icon slot belongs to status.
 
 **Menu:** a context-menu entry in group `1_modify` next to New Session Here,
 gated on `viewItem =~ /^dtachSession-/` so armed confirm rows don't show it.

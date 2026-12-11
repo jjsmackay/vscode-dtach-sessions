@@ -17,7 +17,7 @@ leave these fields untouched too.
 #### Scenario: Conversation id follows /branch and /clear
 
 - **WHEN** the user runs `/branch` inside a session, and the next event's payload carries a new `session_id`
-- **THEN** the status file records the new id, so a later Branch Session forks the conversation currently running there
+- **THEN** the status file records the new id, so a later Fork Session forks the conversation currently running there
 
 #### Scenario: Payload without the fields
 

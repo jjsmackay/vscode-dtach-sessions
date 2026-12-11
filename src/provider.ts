@@ -147,7 +147,7 @@ export interface SessionStatus {
   tool?: string;
   ts: number; // epoch ms of the event that produced this state
   /** The Claude conversation id from the hook payload (forwarders predating
-   * conversation recording omit it). Branch Session forks this conversation. */
+   * conversation recording omit it). Fork Session forks this conversation. */
   sessionId?: string;
   /** The conversation's transcript file. Claude writes it on the first prompt,
    * so a fresh, never-prompted Claude has an id but nothing to resume. */
@@ -181,6 +181,60 @@ export function removeStatus(socketDir: string, hash: string): void {
   fs.rmSync(path.join(statusDir(socketDir), `${hash}.json`), { force: true });
 }
 
+/** Where a forked session came from: the parent's hash (rename-invariant, so
+ * the link survives either side being renamed) and its display name at fork
+ * time (shown once the parent is gone). Claude itself records no fork link, so
+ * Fork Session writes this when it creates the child. */
+export interface Lineage {
+  parent: string;
+  parentName: string;
+}
+
+function lineageDir(socketDir: string): string {
+  return path.join(socketDir, 'lineage');
+}
+
+/** Record a forked session's parent. Best-effort: a missing hint is cosmetic. */
+export function writeLineage(socketDir: string, hash: string, lineage: Lineage): void {
+  try {
+    fs.mkdirSync(lineageDir(socketDir), { recursive: true });
+    fs.writeFileSync(path.join(lineageDir(socketDir), `${hash}.json`), JSON.stringify(lineage));
+  } catch {
+    // cosmetic; never fail the fork over it
+  }
+}
+
+/** Forget a session's lineage (on kill, alongside its status). */
+export function removeLineage(socketDir: string, hash: string): void {
+  fs.rmSync(path.join(lineageDir(socketDir), `${hash}.json`), { force: true });
+}
+
+/** Read every lineage record, keyed by child hash. Missing dir ⇒ empty map. */
+export function readLineages(socketDir: string): Map<string, Lineage> {
+  const out = new Map<string, Lineage>();
+  const dir = lineageDir(socketDir);
+  let files: string[];
+  try {
+    files = fs.readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const f of files) {
+    if (!f.endsWith('.json')) {
+      continue;
+    }
+    try {
+      const obj = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      if (obj && typeof obj.parent === 'string' && typeof obj.parentName === 'string') {
+        out.set(f.slice(0, -'.json'.length), { parent: obj.parent, parentName: obj.parentName });
+      }
+    } catch {
+      // torn or hand-edited; skip
+    }
+  }
+  return out;
+}
+
 /**
  * Read per-hash status files written by the hook forwarder, keyed by the
  * session hash (the file basename). The directory sits beside the sockets; a
@@ -211,7 +265,7 @@ export function readStatuses(socketDir: string): Map<string, SessionStatus> {
 /**
  * Read one session's recorded status by hash, raw: no dead-session suppression
  * (`statusFor`) and no decay. For callers that want the record itself rather
- * than what a row should show — Branch Session forks a conversation recorded
+ * than what a row should show — Fork Session forks a conversation recorded
  * by a master that may since have died.
  */
 export function readStatus(socketDir: string, hash: string): SessionStatus | undefined {
@@ -544,7 +598,8 @@ export class SessionItem extends vscode.TreeItem {
     public readonly session: DtachSession,
     icons?: SessionIcons,
     status?: SessionStatus,
-    armed?: ArmedAction
+    armed?: ArmedAction,
+    forkedFrom?: string
   ) {
     super(session.name, vscode.TreeItemCollapsibleState.None);
     const attached = findTerminalForSocket(session) !== undefined;
@@ -571,11 +626,14 @@ export class SessionItem extends vscode.TreeItem {
     // contextValue (attach-state); the two compose without either suppressing
     // the other. The badge leads so it reads at a glance.
     const base = attached ? `attached · ${shownAge}` : shownAge;
-    this.description = badge ? `${badge} · ${base}` : base;
+    // Fork lineage trails: badge and time lead, the provenance hint follows.
+    const fork = forkedFrom ? ` · ⑂ ${forkedFrom}` : '';
+    this.description = (badge ? `${badge} · ${base}` : base) + fork;
     this.tooltip =
       `${session.socket}\ncreated ${mtimeAge}` +
       `${attached ? '\nattached in this window' : ''}` +
-      `${badge ? `\nclaude: ${badge}` : ''}`;
+      `${badge ? `\nclaude: ${badge}` : ''}` +
+      `${forkedFrom ? `\nforked from ${forkedFrom}` : ''}`;
 
     // Icon by effective run-state: a spinner for busy (motion is the cue, so the
     // codicon-colour wash on selection is moot here), a baked amber bell for
@@ -735,10 +793,30 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
     this.decorations?.sync(rows.map(({ session }) => session));
     const armedKey = this.armedSlot?.key;
     let armedListed = false;
+    // Fork lineage: resolve the parent hash to its CURRENT name (it may have
+    // been renamed), falling back to the name recorded at fork time once the
+    // parent is gone.
+    const lineages = readLineages(config().socketDir);
+    const nameByHash = new Map<string, string>();
+    for (const { session } of rows) {
+      const h = hashOf(path.basename(session.socket));
+      if (h) {
+        nameByHash.set(h, session.name);
+      }
+    }
     const items = rows.map(({ session, status }) => {
       const armed = armedKey !== undefined && sessionKey(session) === armedKey;
       armedListed ||= armed;
-      return new SessionItem(session, this.icons, status, armed ? this.armedSlot?.action : undefined);
+      const h = hashOf(path.basename(session.socket));
+      const lin = h ? lineages.get(h) : undefined;
+      const forkedFrom = lin ? nameByHash.get(lin.parent) ?? lin.parentName : undefined;
+      return new SessionItem(
+        session,
+        this.icons,
+        status,
+        armed ? this.armedSlot?.action : undefined,
+        forkedFrom
+      );
     });
     if (armedKey !== undefined && !armedListed) {
       this.clearArmed(); // armed session went away by another route
