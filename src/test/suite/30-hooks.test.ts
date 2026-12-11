@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { HOME, SOCKET_DIR, useSessionHooks } from '../helpers';
+import { EXTENSION_ID, HOME, SOCKET_DIR, useSessionHooks } from '../helpers';
 
 const CLAUDE_DIR = path.join(HOME, '.claude');
 const SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
@@ -48,7 +48,7 @@ describe('Claude status hooks', () => {
     await vscode.commands.executeCommand('dtachSessions.installClaudeHooks');
     await vscode.commands.executeCommand('dtachSessions.installClaudeHooks');
 
-    const ext = vscode.extensions.getExtension('CleverMonkey.dtach-sessions');
+    const ext = vscode.extensions.getExtension(EXTENSION_ID);
     assert.ok(ext);
     const bundled = fs.readFileSync(path.join(ext.extensionPath, 'scripts', 'claude-status-hook.py'));
     assert.ok(fs.readFileSync(HOOK).equals(bundled), 'installed forwarder differs from the bundled one');

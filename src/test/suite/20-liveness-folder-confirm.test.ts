@@ -3,6 +3,7 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { ARM_TIMEOUT_MS } from '../../provider';
 import {
   HOME,
   STATUS_DIR,
@@ -181,9 +182,9 @@ describe('liveness, folder picker, inline confirm (README checks 9-11)', () => {
     await waitFor(
       async () => /^dtachSession-/.test(String(await contextValue(a))),
       'auto-disarm',
-      8000
+      ARM_TIMEOUT_MS + 3000
     );
-    assert.ok(Date.now() - armedAt >= 4500, 'disarmed before the 5 s timeout');
+    assert.ok(Date.now() - armedAt >= ARM_TIMEOUT_MS - 500, 'disarmed before the arm timeout');
 
     // Arming another row disarms the first.
     await vscode.commands.executeCommand('dtachSessions.kill', await session(a));

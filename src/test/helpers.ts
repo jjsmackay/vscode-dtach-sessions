@@ -13,6 +13,7 @@ import type { DtachSession, DtachTreeProvider, SessionItem } from '../provider';
 export const HOME = process.env.DTACH_IT_HOME ?? '';
 export const SOCKET_DIR = path.join(HOME, '.dtach-sessions');
 export const STATUS_DIR = path.join(SOCKET_DIR, 'status');
+export const EXTENSION_ID = 'CleverMonkey.dtach-sessions';
 
 /** Refuse to run anywhere but the runner's temp HOME, so a test can never reach
  * the real socket directory or Claude settings. */
@@ -23,7 +24,7 @@ function assertIsolated(): void {
 
 /** The live tree provider the view renders, via activate()'s exports. */
 export async function provider(): Promise<DtachTreeProvider> {
-  const ext = vscode.extensions.getExtension<DtachSessionsApi>('CleverMonkey.dtach-sessions');
+  const ext = vscode.extensions.getExtension<DtachSessionsApi>(EXTENSION_ID);
   assert.ok(ext, 'extension not found');
   const api = ext.isActive ? ext.exports : await ext.activate();
   assert.ok(api?.provider, 'activate() did not return the provider');
@@ -238,10 +239,8 @@ export async function killAllSessions(): Promise<void> {
   fs.rmSync(STATUS_DIR, { recursive: true, force: true });
   fs.mkdirSync(STATUS_DIR, { recursive: true });
   const cfg = vscode.workspace.getConfiguration('dtachSessions');
-  for (const key of ['startupCommand']) {
-    if (cfg.inspect(key)?.globalValue !== undefined) {
-      await cfg.update(key, undefined, vscode.ConfigurationTarget.Global);
-    }
+  if (cfg.inspect('startupCommand')?.globalValue !== undefined) {
+    await cfg.update('startupCommand', undefined, vscode.ConfigurationTarget.Global);
   }
   const p = await provider();
   p.disarm();
