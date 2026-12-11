@@ -1217,7 +1217,13 @@ function updateBadge(view: vscode.TreeView<SessionItem>, provider: DtachTreeProv
     : undefined;
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+/** What `activate()` exposes. Read only by the integration tests, which need the
+ * live provider (its armed slot and rows) rather than a fresh instance. */
+export interface DtachSessionsApi {
+  provider: DtachTreeProvider;
+}
+
+export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
   mementoState = context.workspaceState;
   extensionPath = context.extensionPath;
   const decorations = new DetachedRowDecorations();
@@ -1319,6 +1325,7 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(statusWatcher);
   }
   void maybeNudgeInstall(context);
+  return { provider };
 }
 
 export function deactivate(): void {

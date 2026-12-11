@@ -2,16 +2,16 @@
 
 ## 1. Host and harness
 
-- [ ] 1.1 Install `xvfb` and Electron's runtime libraries on the dev host (Jono runs the apt command, or approves sudo) and verify `xvfb-run -a true` exits 0
-- [ ] 1.2 Add dev dependencies `@vscode/test-electron`, `mocha`, `sinon`, `@types/mocha`, `@types/sinon`, plus a `test` script (`npm run compile && node out/test/runTest.js`); verify `npm ci` and `npm run compile` succeed
-- [ ] 1.3 Exclude `out/test/**` from `.vscodeignore` and verify `npx @vscode/vsce ls` lists no test files
-- [ ] 1.4 Write `src/test/runTest.ts`: temp `HOME` with `--user-data-dir`, `--extensions-dir` and `--disable-extensions` under it, `extensionTestsEnv` carrying `HOME`, VS Code version from `VSCODE_VERSION` (default `stable`), a fail-fast message when `dtach` is missing, and cleanup that kills dtach processes under the temp path and removes it; verify an empty mocha suite runs green under `xvfb-run -a npm test` and leaves no `/tmp` tree or dtach process behind
-- [ ] 1.5 Write `src/test/suite/index.ts` (mocha loader, `retries(1)`, 60 s timeout) and `src/test/helpers.ts` (`provider()` via the exports seam, `waitFor`, `rows()`, `pgrepHash`, `isBound`, `killAllSessions` for `afterEach`, sinon stub helpers); verify by the smoke test in 2.2
+- [x] 1.1 Install `xvfb` and Electron's runtime libraries on the dev host (Jono runs the apt command, or approves sudo) and verify `xvfb-run -a true` exits 0
+- [x] 1.2 Add dev dependencies `@vscode/test-electron`, `mocha`, `sinon`, `@types/mocha`, `@types/sinon`, plus a `test` script (`npm run compile && node out/test/runTest.js`); verify `npm ci` and `npm run compile` succeed
+- [x] 1.3 Exclude `out/test/**` from `.vscodeignore` and verify `npx @vscode/vsce ls` lists no test files
+- [x] 1.4 Write `src/test/runTest.ts`: temp `HOME` with `--user-data-dir`, `--extensions-dir` and `--disable-extensions` under it, `extensionTestsEnv` carrying `HOME`, VS Code version from `VSCODE_VERSION` (default `stable`), a fail-fast message when `dtach` is missing, and cleanup that kills dtach processes under the temp path and removes it; verify an empty mocha suite runs green under `xvfb-run -a npm test` and leaves no `/tmp` tree or dtach process behind
+- [x] 1.5 Write `src/test/suite/index.ts` (mocha loader, `retries(1)`, 60 s timeout) and `src/test/helpers.ts` (`provider()` via the exports seam, `waitFor`, `rows()`, `pgrepHash`, `isBound`, `killAllSessions` for `afterEach`, sinon stub helpers); verify by the smoke test in 2.2
 
 ## 2. Test seam and smoke test
 
-- [ ] 2.1 Make `activate()` in `src/extension.ts` return `{ provider }` and verify `npm run compile` passes and the extension still activates in the test host
-- [ ] 2.2 Smoke test: stub `showInputBox` to answer `smoke`, run `dtachSessions.create`, assert the stub was called and a `smoke_<hash>.dtach` socket appears in the temp socket dir; verify it passes (this proves the shared-API stubbing works)
+- [x] 2.1 Make `activate()` in `src/extension.ts` return `{ provider }` and verify `npm run compile` passes and the extension still activates in the test host
+- [x] 2.2 Smoke test: stub `showInputBox` to answer `smoke`, run `dtachSessions.create`, assert the stub was called and a `smoke_<hash>.dtach` socket appears in the temp socket dir; verify it passes (this proves the shared-API stubbing works)
 
 ## 3. Lifecycle checks (README 1-5, 7)
 
