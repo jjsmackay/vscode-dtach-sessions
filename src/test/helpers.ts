@@ -32,7 +32,7 @@ export async function provider(): Promise<DtachTreeProvider> {
 
 /** Poll `fn` until it returns a truthy value, then return it. */
 export async function waitFor<T>(
-  fn: () => T | Promise<T>,
+  fn: () => T | PromiseLike<T>,
   what: string,
   timeoutMs = 10_000
 ): Promise<NonNullable<T>> {

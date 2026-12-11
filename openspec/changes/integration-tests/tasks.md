@@ -15,11 +15,11 @@
 
 ## 3. Lifecycle checks (README 1-5, 7)
 
-- [ ] 3.1 Create (check 1): socket path under the temp `~/.dtach-sessions`, one row with the name and a relative age in its description; verify the test passes
-- [ ] 3.2 Attach (check 2): after create, a terminal exists whose `processId` is a dtach `-a` client of the socket, and the row's `contextValue` is `dtachSession-attached`; run Detach and assert it becomes `dtachSession-detached` while the master stays bound; verify the test passes
-- [ ] 3.3 Startup command (check 3): with `startupCommand` set to `touch <tmp>/marker-<name>`, create writes the marker, and a later attach does not rewrite it (mtime unchanged); verify the test passes
-- [ ] 3.4 Rename then kill (checks 4-5): rename via stubbed input box, assert the socket keeps its hash under the new name, the row relabels and the master is still bound; then arm and confirm Kill, assert `pgrep -f _<hash>.dtach` is empty and the socket is gone; verify the test passes
-- [ ] 3.5 Multi-kill and Kill All (check 7): with three sessions, stub the modal to dismiss and assert nothing died, then to confirm and assert all are gone; repeat for Kill All; verify the test passes
+- [x] 3.1 Create (check 1): socket path under the temp `~/.dtach-sessions`, one row with the name and a relative age in its description; verify the test passes
+- [x] 3.2 Attach (check 2): after create, a terminal exists whose `processId` is a dtach `-a` client of the socket, and the row's `contextValue` is `dtachSession-attached`; run Detach and assert it becomes `dtachSession-detached` while the master stays bound; verify the test passes
+- [x] 3.3 Startup command (check 3): with `startupCommand` set to `touch <tmp>/marker-<name>`, create writes the marker, and a later attach does not rewrite it (mtime unchanged); verify the test passes
+- [x] 3.4 Rename then kill (checks 4-5): rename via stubbed input box, assert the socket keeps its hash under the new name, the row relabels and the master is still bound; then arm and confirm Kill, assert `pgrep -f _<hash>.dtach` is empty and the socket is gone; verify the test passes
+- [x] 3.5 Multi-kill and Kill All (check 7): with three sessions, stub the modal to dismiss and assert nothing died, then to confirm and assert all are gone; repeat for Kill All; verify the test passes
 
 ## 4. Liveness, folder picker, inline confirm (README 9-11)
 
