@@ -13,7 +13,8 @@ npm run watch     # tsc -watch
 xvfb-run -a npm test       # integration suite in real VS Code (VSCODE_VERSION=1.90.0 for the floor)
 npx @vscode/vsce package   # -> dtach-sessions-<version>.vsix
 ```
-`npm test` needs Linux with `dtach`, `xvfb`, `python3` and `lsof`. It covers the
+`npm test` needs Linux and the packages listed in `README.md` § Verifying a
+build (dtach, xvfb and Electron's runtime libraries). It covers the
 automated checks in `README.md` § Verifying a build; the manual ones there
 (icons, tab titles, reload/restart, terminal selection, dimming) still need a
 human on a Remote-SSH host.
@@ -252,3 +253,11 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   `sync()`, which fires `onDidChangeFileDecorations` for every row so dimming
   tracks attach-state on the same refresh signal as the icons; attach detection
   reuses `findTerminalForSocket`, so it tracks the same attach state as the icons.
+- Integration tests (`src/test/`): prompt stubs work because the suite compiles
+  into `out/test/` **inside** the extension folder, so the extension host hands
+  tests the same `vscode` API object as the extension; move the tests out and
+  `sinon` stubs silently stop intercepting. `runTest.ts` strips `VSCODE_*` and
+  `ELECTRON_RUN_AS_NODE` from its env, or a run started from a VS Code terminal
+  can reach that window's IPC. mocha stays on `^11`: mocha 12 needs Node
+  >= 20.19 and VS Code 1.90's extension host runs Node 20.9, so a bump breaks the
+  `1.90.0` CI leg. Retries are on only when `CI` is set, so a local flake shows.

@@ -250,10 +250,12 @@ from `out/`, drives its commands and checks both the sidebar rows and the host
 (dtach processes, sockets, `/proc/net/unix`, status files). It runs against a
 throwaway `HOME`, so your own sessions and `~/.claude/settings.json` are never
 touched. Linux only. It needs `dtach`, `python3`, `lsof` and `xvfb`, plus the
-libraries Electron needs to start:
+libraries Electron needs to start (package names for Debian 13 and Ubuntu
+24.04; GitHub's runners already have the libraries):
 
 ```sh
-sudo apt-get install dtach xvfb
+sudo apt-get install dtach xvfb libnss3 libatk-bridge2.0-0t64 libgtk-3-0t64 \
+  libgbm1 libasound2t64 libxss1 libsecret-1-0 libxkbfile1
 xvfb-run -a npm test                         # current stable VS Code
 VSCODE_VERSION=1.90.0 xvfb-run -a npm test   # the engine floor
 ```
