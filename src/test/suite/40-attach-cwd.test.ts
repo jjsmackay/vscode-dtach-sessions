@@ -9,6 +9,7 @@ import {
   detach,
   messages,
   pgrepHash,
+  procCwd,
   prompts,
   session,
   shellCwd,
@@ -18,15 +19,6 @@ import {
   useSessionHooks,
   waitFor,
 } from '../helpers';
-
-/** cwd of a live process, or undefined once it has gone. */
-function procCwd(pid: number): string | undefined {
-  try {
-    return fs.readlinkSync(`/proc/${pid}/cwd`);
-  } catch {
-    return undefined;
-  }
-}
 
 /** A fresh folder under the test HOME. */
 function tempFolder(base: string): string {

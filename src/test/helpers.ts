@@ -247,6 +247,15 @@ export async function killAllSessions(): Promise<void> {
   p.refresh();
 }
 
+/** cwd of a live process, or undefined once it has gone. */
+export function procCwd(pid: number): string | undefined {
+  try {
+    return fs.readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return undefined;
+  }
+}
+
 /** cwd of the shell the session's dtach master runs (the master's child). The
  * `-A` client that launched the master is also an `-A` process, and the master
  * is ITS child, so skip children that are themselves dtach processes for the
@@ -262,10 +271,9 @@ export function shellCwd(hash: string): string | undefined {
       if (dtachPids.includes(Number(kid))) {
         continue;
       }
-      try {
-        return fs.readlinkSync(`/proc/${kid}/cwd`);
-      } catch {
-        // exited
+      const cwd = procCwd(Number(kid));
+      if (cwd !== undefined) {
+        return cwd;
       }
     }
   }
