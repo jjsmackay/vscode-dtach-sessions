@@ -1,5 +1,4 @@
 import * as assert from 'assert';
-import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -19,6 +18,7 @@ import {
   prompts,
   row,
   session,
+  shellCwd,
   sleep,
   socketsNamed,
   terminalFor,
@@ -27,24 +27,6 @@ import {
   waitFor,
   waitRow,
 } from '../helpers';
-
-/** cwd of the shell the session's dtach master runs (the master's child). */
-function shellCwd(hash: string): string | undefined {
-  for (const pid of pgrepHash(hash)) {
-    if (!cmdline(pid).includes('-A')) {
-      continue;
-    }
-    const kids = cp.spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).stdout.trim();
-    for (const kid of kids.split(/\s+/).filter(Boolean)) {
-      try {
-        return fs.readlinkSync(`/proc/${kid}/cwd`);
-      } catch {
-        // exited
-      }
-    }
-  }
-  return undefined;
-}
 
 async function description(name: string): Promise<string> {
   return String((await row(name))?.description ?? '');
