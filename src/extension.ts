@@ -147,7 +147,7 @@ async function migrateLegacyPidMap(): Promise<void> {
  */
 async function reattachOnStartup(provider: DtachTreeProvider): Promise<void> {
   await migrateLegacyPidMap();
-  const { reattachOnStartup: enabled, redrawMethod, dtachPath } = config();
+  const { reattachOnStartup: enabled } = config();
   if (!enabled) {
     return;
   }
@@ -158,8 +158,7 @@ async function reattachOnStartup(provider: DtachTreeProvider): Promise<void> {
       markDetached(socket);
       continue;
     }
-    const args = ['-a', session.socket, ...redrawArgs(redrawMethod)];
-    await showOrCreateTerminal(session, args, dtachPath, undefined, true, false);
+    await attachClient(session, { reap: true, show: false });
   }
   provider.refresh();
 }
@@ -216,12 +215,15 @@ function refreshWhenReady(provider: DtachTreeProvider, socket: string): void {
  * are reaped — and the reap awaited — before the fresh client is created, so the
  * new client is the sole one on the master and redraws cleanly. Reuse of an
  * existing terminal skips the reap entirely.
+ *
+ * `cwd` may be a lookup instead of a path: it runs only on the create-fresh
+ * branch (after the reap), so reusing an open terminal never pays for it.
  */
 async function showOrCreateTerminal(
   session: { name: string; socket: string },
   args: string[],
   dtachPath: string,
-  cwd?: string,
+  cwdOrLookup?: string | (() => Promise<string | undefined>),
   reapOnCreate = false,
   show = true
 ): Promise<vscode.Terminal | undefined> {
@@ -235,6 +237,7 @@ async function showOrCreateTerminal(
   if (reapOnCreate && config().reapStaleClientsOnAttach) {
     await reapStaleClients(session);
   }
+  const cwd = typeof cwdOrLookup === 'function' ? await cwdOrLookup() : cwdOrLookup;
   // With reflectProcessTitle off, pin the session name as the tab title.
   //
   // With it on, omit the API name so the attached program's title drives the tab
@@ -327,9 +330,38 @@ async function attach(provider: DtachTreeProvider, session: DtachSession): Promi
     }
     return;
   }
+  await attachClient(session, { reap: true, show: true });
+}
+
+/**
+ * Open (or reuse) a `dtach -a` client on a live session. The one fresh-attach
+ * launch, shared by attach, reattach on startup and rename's relaunch. A fresh
+ * client starts in the session shell's current directory, which is what VS
+ * Code's naive cwd detection reads for the tab's folder label; without it every
+ * attach tab showed VS Code's default folder. The lookup execs pgrep and lsof,
+ * so it is deferred to the create-fresh branch. An unresolved cwd (or one that
+ * no longer exists, which VS Code would refuse to launch in) falls back to VS
+ * Code's default, silently.
+ */
+async function attachClient(
+  session: { name: string; socket: string },
+  opts: { reap: boolean; show: boolean }
+): Promise<vscode.Terminal | undefined> {
   const { redrawMethod, dtachPath } = config();
   const args = ['-a', session.socket, ...redrawArgs(redrawMethod)];
-  await showOrCreateTerminal(session, args, dtachPath, undefined, true);
+  const lookup = async (): Promise<string | undefined> => {
+    const dir = await sessionCwd(session);
+    return dir && isDirectory(dir) ? dir : undefined;
+  };
+  return showOrCreateTerminal(session, args, dtachPath, lookup, opts.reap, opts.show);
+}
+
+function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /** Turn an arbitrary string (e.g. a folder name) into a valid session name. */
@@ -568,7 +600,7 @@ async function rename(provider: DtachTreeProvider, session: DtachSession): Promi
     );
     return;
   }
-  const { socketDir, socketPrefix, redrawMethod, dtachPath, reflectProcessTitle } = config();
+  const { socketDir, socketPrefix, reflectProcessTitle } = config();
   const others = new Set(
     provider.listSessions().filter((s) => s.socket !== session.socket).map((s) => s.name)
   );
@@ -606,11 +638,7 @@ async function rename(provider: DtachTreeProvider, session: DtachSession): Promi
       // name (the close handler untracks the old terminal).
       term.dispose();
       if (session.alive) {
-        await showOrCreateTerminal(
-          { name: newName, socket: newSocket },
-          ['-a', newSocket, ...redrawArgs(redrawMethod)],
-          dtachPath
-        );
+        await attachClient({ name: newName, socket: newSocket }, { reap: false, show: true });
       }
       // A session whose master is gone has nothing to reattach to, so the
       // disposed terminal is not replaced: relaunching `-a` at a socket that
@@ -905,7 +933,7 @@ async function reapAll(provider: DtachTreeProvider): Promise<void> {
  * child and read its cwd via lsof. Returns undefined when it can't be
  * determined (no proc found, lsof missing, etc.).
  */
-function sessionCwd(session: DtachSession): Promise<string | undefined> {
+function sessionCwd(session: { socket: string }): Promise<string | undefined> {
   const cmd =
     `pids=$(${resolvePidsCommand(session)}); ` +
     `for p in $pids; do ` +

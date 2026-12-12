@@ -247,6 +247,48 @@ export async function killAllSessions(): Promise<void> {
   p.refresh();
 }
 
+/** cwd of a live process, or undefined once it has gone. */
+export function procCwd(pid: number): string | undefined {
+  try {
+    return fs.readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return undefined;
+  }
+}
+
+/** cwd of the shell the session's dtach master runs (the master's child). The
+ * `-A` client that launched the master is also an `-A` process, and the master
+ * is ITS child, so skip children that are themselves dtach processes for the
+ * session. */
+export function shellCwd(hash: string): string | undefined {
+  const dtachPids = pgrepHash(hash);
+  for (const pid of dtachPids) {
+    if (!cmdline(pid).includes('-A')) {
+      continue;
+    }
+    const kids = cp.spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    for (const kid of kids.split(/\s+/).filter(Boolean)) {
+      if (dtachPids.includes(Number(kid))) {
+        continue;
+      }
+      const cwd = procCwd(Number(kid));
+      if (cwd !== undefined) {
+        return cwd;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Detach `name` and wait for its row to read detached. */
+export async function detach(name: string): Promise<void> {
+  await vscode.commands.executeCommand('dtachSessions.detach', await session(name));
+  await waitFor(
+    async () => (await row(name))?.contextValue === 'dtachSession-detached',
+    `"${name}" detached`
+  );
+}
+
 /** Register the per-test isolation hooks inside a `describe`. */
 export function useSessionHooks(): void {
   before(assertIsolated);

@@ -7,6 +7,7 @@ import {
   SOCKET_DIR,
   cmdline,
   createSession,
+  detach,
   isBound,
   pgrepHash,
   prompts,
@@ -21,15 +22,6 @@ import {
   sleep,
   waitRow,
 } from '../helpers';
-
-/** Detach `name` and wait for its row to read detached. */
-async function detach(name: string): Promise<void> {
-  await vscode.commands.executeCommand('dtachSessions.detach', await session(name));
-  await waitFor(
-    async () => (await row(name))?.contextValue === 'dtachSession-detached',
-    `"${name}" detached`
-  );
-}
 
 describe('lifecycle (README checks 1-5, 7)', () => {
   useSessionHooks();
