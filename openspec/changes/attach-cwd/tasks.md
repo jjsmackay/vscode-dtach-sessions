@@ -13,4 +13,4 @@
 
 ## 3. Docs
 
-- [ ] 3.1 Update `AGENTS.md` Gotchas with one line: attach terminals take the session shell's cwd via `sessionCwd` on the fresh-attach path, which is what VS Code's tab folder label reads; verify the full suite passes on the `1.90.0` leg too (`VSCODE_VERSION=1.90.0 xvfb-run -a npm test`)
+- [x] 3.1 Update `AGENTS.md` Gotchas with one line: attach terminals take the session shell's cwd via `sessionCwd` on the fresh-attach path, which is what VS Code's tab folder label reads; verify the full suite passes on the `1.90.0` leg too (`VSCODE_VERSION=1.90.0 xvfb-run -a npm test`)

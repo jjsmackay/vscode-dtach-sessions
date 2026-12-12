@@ -221,6 +221,10 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   either). `refreshWhenReady` polls **`socketIsBound`**, not `fs.existsSync` —
   on the restart path the socket file is what *survived*, so an existence probe
   passes instantly and refreshes before dtach re-binds.
+- Every fresh `-a` launch (attach, reattach on startup, rename's relaunch) goes through
+  `attachClient`, which starts the client in the session shell's cwd via `sessionCwd`,
+  looked up only on the create-fresh branch (never on reuse); VS Code's tab folder
+  label reads that cwd. Unresolved or deleted folder ⇒ VS Code's default.
 - `attach` is not the only `-a` launch: **`rename`** with `reflectProcessTitle`
   off disposes and relaunches `-a`, and a terminal matched by
   `findTerminalForSocket` does **not** prove a live master — so it skips the
