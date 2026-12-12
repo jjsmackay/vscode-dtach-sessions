@@ -11,10 +11,12 @@ acceptance checks.
 npm run compile   # tsc -p ./  ->  out/   (also runs on vscode:prepublish)
 npm run watch     # tsc -watch
 xvfb-run -a npm test       # integration suite in real VS Code (VSCODE_VERSION=1.90.0 for the floor)
+npm run test:container     # same suite in Docker (test/Dockerfile), no host packages needed
 npx @vscode/vsce package   # -> dtach-sessions-<version>.vsix
 ```
 `npm test` needs Linux and the packages listed in `README.md` § Verifying a
-build (dtach, xvfb and Electron's runtime libraries). It covers the
+build (dtach, xvfb and Electron's runtime libraries); `test:container` needs
+only Docker, and is what CI runs. It covers the
 automated checks in `README.md` § Verifying a build; the manual ones there
 (icons, tab titles, reload/restart, terminal selection, dimming) still need a
 human on a Remote-SSH host.

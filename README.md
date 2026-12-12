@@ -260,8 +260,19 @@ xvfb-run -a npm test                         # current stable VS Code
 VSCODE_VERSION=1.90.0 xvfb-run -a npm test   # the engine floor
 ```
 
-The first run downloads VS Code into `.vscode-test/`. CI runs the same suite
-on every pull request against both versions.
+Or skip the host setup and run it in Docker, from the image in
+`test/Dockerfile` (Debian 13, Node 24 and everything above):
+
+```sh
+npm run test:container                          # current stable VS Code
+VSCODE_VERSION=1.90.0 npm run test:container    # the engine floor
+```
+
+The repo is mounted into the container, so either way the first run downloads
+VS Code into `.vscode-test/` and later runs reuse it. CI runs the container on
+every pull request against both versions. In the container, dtach and the
+extension see the container's `/proc` and process tree rather than a real
+Remote-SSH host's, which is one more reason the manual checks below stay.
 
 It covers these checks:
 

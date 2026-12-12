@@ -435,7 +435,8 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "vscode:prepublish": "npm run compile",
-    "test": "npm run compile && node out/test/runTest.js"
+    "test": "npm run compile && node out/test/runTest.js",
+    "test:container": "sh test/container.sh"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
