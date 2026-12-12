@@ -7,9 +7,9 @@
 
 ## 2. Extension
 
-- [ ] 2.1 `package.json`: `dtachSessions.claudeAskMarkers`, `"scope": "machine"`, `type: array`, `items: {type: string, minLength: 1}`, default `[]`; description says empty is off, gives `["🟨"]` as an example, and that the status hooks must be installed (re-run Install after upgrading). Also revise the `showClaudeStatus` description where it describes `waiting`
-- [ ] 2.2 `provider.ts`: `writeAskMarkers(socketDir, markers)` — mkdir `status/`, write `ask-markers.json.tmp.<pid>` then rename to `ask-markers.json`, best-effort (swallow errors); read the setting in `config()`
-- [ ] 2.3 `extension.ts`: call it in `activate()` (independent of `showClaudeStatus`) and from an `onDidChangeConfiguration` listener that fires when `dtachSessions.claudeAskMarkers` or `dtachSessions.socketDir` changes; do not re-root `watchClaudeStatus`; verify `npm run compile`
+- [x] 2.1 `package.json`: `dtachSessions.claudeAskMarkers`, `"scope": "machine"`, `type: array`, `items: {type: string, minLength: 1}`, default `[]`; description says empty is off, gives `["🟨"]` as an example, and that the status hooks must be installed (re-run Install after upgrading). Also revise the `showClaudeStatus` description where it describes `waiting`
+- [x] 2.2 `provider.ts`: `writeAskMarkers(socketDir, markers)` — mkdir `status/`, write `ask-markers.json.tmp.<pid>` then rename to `ask-markers.json`, best-effort (swallow errors); read the setting in `config()`
+- [x] 2.3 `extension.ts`: call it in `activate()` (independent of `showClaudeStatus`) and from an `onDidChangeConfiguration` listener that fires when `dtachSessions.claudeAskMarkers` or `dtachSessions.socketDir` changes; do not re-root `watchClaudeStatus`; verify `npm run compile`
 
 ## 3. Tests
 

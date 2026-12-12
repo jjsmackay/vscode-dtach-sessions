@@ -20,6 +20,7 @@ import {
   hashOf,
   statusDir,
   removeStatus,
+  writeAskMarkers,
   readStatuses,
   statusFor,
   statusLabel,
@@ -1318,6 +1319,25 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     vscode.commands.registerCommand('dtachSessions.reapAllStaleClients', () => reapAll(provider)),
     vscode.commands.registerCommand('dtachSessions.installClaudeHooks', () => installClaudeHooks()),
     vscode.commands.registerCommand('dtachSessions.uninstallClaudeHooks', () => uninstallClaudeHooks())
+  );
+
+  // The forwarder reads the ask markers from a file beside the status files, so
+  // a setting change reaches it without a reinstall. Written whether or not
+  // status display is on: the file is shared by every window on the host.
+  const syncAskMarkers = () => {
+    const { socketDir, claudeAskMarkers } = config();
+    writeAskMarkers(socketDir, claudeAskMarkers);
+  };
+  syncAskMarkers();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (
+        e.affectsConfiguration('dtachSessions.claudeAskMarkers') ||
+        e.affectsConfiguration('dtachSessions.socketDir')
+      ) {
+        syncAskMarkers();
+      }
+    })
   );
 
   const statusWatcher = watchClaudeStatus(provider);
