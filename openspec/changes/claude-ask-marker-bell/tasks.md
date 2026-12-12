@@ -17,7 +17,7 @@
 
 ## 4. Docs
 
-- [ ] 4.1 README: the bell now means a permission block **or** a marked ask (fix the "permission block and nothing else" wording); document `claudeAskMarkers`; add the manual check from design.md § Proof to § Verifying a build; add `python3` to the § Verifying a build apt line
-- [ ] 4.2 CONTRIBUTING § Shared contracts: `status/ask-markers.json` (`{"markers": [...]}`, written by the extension, read by the forwarder) lands on both sides in one PR
-- [ ] 4.3 AGENTS.md: update the forwarder event→state gotcha for the Stop marker rule and the mirrored file
-- [ ] 4.4 CHANGELOG `Unreleased`: the feature, plus "re-run Install Claude Status Hooks to pick up the new forwarder"
+- [x] 4.1 README: the bell now means a permission block **or** a marked ask (fix the "permission block and nothing else" wording); document `claudeAskMarkers`; add the manual check from design.md § Proof to § Verifying a build; add `python3` to the § Verifying a build apt line
+- [x] 4.2 CONTRIBUTING § Shared contracts: `status/ask-markers.json` (`{"markers": [...]}`, written by the extension, read by the forwarder) lands on both sides in one PR
+- [x] 4.3 AGENTS.md: update the forwarder event→state gotcha for the Stop marker rule and the mirrored file
+- [x] 4.4 CHANGELOG `Unreleased`: the feature, plus "re-run Install Claude Status Hooks to pick up the new forwarder"

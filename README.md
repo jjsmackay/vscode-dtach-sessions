@@ -130,16 +130,32 @@ only its entries. Each session row then reflects what its Claude is doing:
 | State | Row shows | Meaning |
 | --- | --- | --- |
 | working / tool | spinner + `working` or `tool: <name>` | Claude is processing your turn. |
-| waiting | amber bell + `waiting` | Claude is blocked on a tool-permission decision and needs you. |
+| waiting | amber bell + `waiting` | Claude needs you: it is blocked on a tool-permission decision, or its turn ended on a marked ask (see below). |
 | done | green check + `done` | Claude finished its turn. Your move. |
 | idle | plain row, age only | A fresh or quiet session. |
 
-The amber bell means a genuine permission block and nothing else, so the
+The amber bell means Claude is genuinely blocked on you, so the
 **activity-bar badge** counting waiting sessions stays trustworthy even with the
 view collapsed. An idle prompt (Claude waiting ~60s after a finished turn) leaves
 the row on `done` rather than ringing. On a detached row the calm `done` check
 mutes to grey with the dimmed label, while the urgent bell keeps its colour, so a
 dim row with a bright bell reads as "dormant session that needs you".
+
+### Ask markers
+
+A turn that ends on a question is a block on you too, but Claude Code's default
+output doesn't mark one, so by default it shows as `done`. If your output style
+flags a question with a fixed marker at the start of a line, list that marker in
+`dtachSessions.claudeAskMarkers` (for example `["🟨"]`). A finished turn whose
+final message has a line starting with a marker (after optional indentation)
+then shows the bell until your next prompt. A marker after other text on the
+line, or after a list bullet (`- 🟨`), doesn't count. An emoji's variation
+selector (U+FE0F) is ignored, so `⚠️` and `⚠` match each other.
+
+The extension mirrors the list to `status/ask-markers.json` in the socket
+directory, where the forwarder reads it, so a change applies to the next turn
+without reinstalling the hooks. After upgrading the extension, re-run **Install
+Claude Status Hooks** to pick up the new forwarder.
 
 The row's relative time becomes activity-relative while status is available
 (time in state, or how long since Claude last acted) instead of the socket's
@@ -160,6 +176,7 @@ Linux hosts only, and the forwarder needs `python3` on the host. See the
 | `dtachSessions.dtachPath` | `dtach` | Path to the dtach binary; set an absolute path if it is not on `PATH`. |
 | `dtachSessions.reflectProcessTitle` | `true` | Let the running program's title drive the terminal tab (e.g. an agent CLI's live status). The session name still labels the sidebar row. Set `false` to pin the session name on the tab. |
 | `dtachSessions.showClaudeStatus` | `true` | Show a Claude instance's live run-state (working / tool / waiting / done / idle) on each row. Needs the status hooks. Linux only. |
+| `dtachSessions.claudeAskMarkers` | `[]` | Line-start markers that flag a finished Claude turn as an ask, showing `waiting` instead of `done` (e.g. `["🟨"]`). Empty is off. Machine-scoped. See [Ask markers](#ask-markers). |
 | `dtachSessions.reapStaleClientsOnAttach` | `true` | Reap orphaned dtach clients before attaching so the new client redraws cleanly. Disable if you deliberately attach one session from several windows. Never touches the session itself. Linux only. |
 | `dtachSessions.reattachOnStartup` | `true` | Reattach, when the window opens, the sessions that were attached in it when it closed. Sessions whose dtach process is gone are left for you to click. |
 
@@ -254,7 +271,7 @@ libraries Electron needs to start (package names for Debian 13 and Ubuntu
 24.04; GitHub's runners already have the libraries):
 
 ```sh
-sudo apt-get install dtach xvfb libnss3 libatk-bridge2.0-0t64 libgtk-3-0t64 \
+sudo apt-get install dtach python3 xvfb libnss3 libatk-bridge2.0-0t64 libgtk-3-0t64 \
   libgbm1 libasound2t64 libxss1 libsecret-1-0 libxkbfile1
 xvfb-run -a npm test                         # current stable VS Code
 VSCODE_VERSION=1.90.0 xvfb-run -a npm test   # the engine floor
@@ -295,7 +312,9 @@ It covers these checks:
   still acts on the renamed session.
 
 Plus Install and Uninstall Claude Status Hooks: install is idempotent and
-uninstall leaves other hooks alone.
+uninstall leaves other hooks alone. And the bundled forwarder, run on Stop
+under a real dtach master, records `waiting` only for a final message with a
+line starting with a configured ask marker, and `done` otherwise.
 
 ### Manual
 
@@ -310,6 +329,10 @@ What a test can't see. Run these against a packaged build on a Remote-SSH host:
 - **8.** Drag-select and right-click copy work natively in the attached terminal.
 - **Dimming.** Detached rows are dimmed; a detached row that is waiting keeps its
   full-strength amber bell.
+- **12.** Set `dtachSessions.claudeAskMarkers` to `["🟨"]` and re-run Install
+  Claude Status Hooks. A Claude turn ending in a line that starts with 🟨 shows
+  the amber bell and bumps the activity-bar badge; a plain turn shows `done`;
+  the next prompt clears the bell.
 
 ## Contributing
 
