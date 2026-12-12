@@ -2,8 +2,8 @@
 
 ## 1. Forwarder
 
-- [ ] 1.1 `resolve(event, payload, markers)`: Stop returns `{"state": "waiting"}` when any `splitlines()` line of `payload["last_assistant_message"]` (a string), after `lstrip()` and with U+FE0F removed, starts with a marker (stripped, U+FE0F removed, blanks dropped); otherwise `{"state": "done"}`. Other events unchanged; verify by 3.1
-- [ ] 1.2 `main()`: for Stop only, load `<status_dir>/ask-markers.json` (`{"markers": [...]}`); missing file, bad JSON, non-list or non-string entries → `[]`; pass to `resolve`; still never raise; verify by 3.1
+- [x] 1.1 `resolve(event, payload, markers)`: Stop returns `{"state": "waiting"}` when any `splitlines()` line of `payload["last_assistant_message"]` (a string), after `lstrip()` and with U+FE0F removed, starts with a marker (stripped, U+FE0F removed, blanks dropped); otherwise `{"state": "done"}`. Other events unchanged; verify by 3.1
+- [x] 1.2 `main()`: for Stop only, load `<status_dir>/ask-markers.json` (`{"markers": [...]}`); missing file, bad JSON, non-list or non-string entries → `[]`; pass to `resolve`; still never raise; verify by 3.1
 
 ## 2. Extension
 

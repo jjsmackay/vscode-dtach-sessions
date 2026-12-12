@@ -12,6 +12,11 @@ A no-op when the hook is not running inside a dtach session (the hook is
 host-global and fires for every Claude on the machine) or when /proc is
 unavailable (non-Linux host). Never raises — a hook must not disrupt Claude.
 
+On Stop it also reads <socket-dir>/status/ask-markers.json ({"markers": [...]}),
+which the extension mirrors from dtachSessions.claudeAskMarkers: a final
+message with a line starting with one of those markers records waiting, not
+done. A missing or malformed marker file means no markers (plain done).
+
 Usage: claude-status-hook <EVENT_NAME>
 """
 import json
@@ -23,18 +28,49 @@ import time
 HASH_RE = re.compile(r"_([0-9a-f]{6})\.dtach$")
 
 # Claude lifecycle event -> session run-state. SessionEnd is handled specially
-# (it removes the status file) and Notification is classified by subtype (see
-# resolve()); unlisted events are ignored.
+# (it removes the status file), Notification is classified by subtype and Stop
+# by its final message's ask markers (see resolve()); unlisted events are ignored.
 STATE = {
     "SessionStart": "idle",
     "UserPromptSubmit": "working",
     "PreToolUse": "tool",
     "PostToolUse": "working",
-    "Stop": "done",
 }
 
+ASK_MARKERS_FILE = "ask-markers.json"
+VS16 = "\ufe0f"  # emoji variation selector; present or not, the glyph is the same
 
-def resolve(event, payload):
+
+def is_ask(message, markers):
+    """True when a line of ``message`` begins (after leading whitespace) with one
+    of ``markers``. U+FE0F is ignored on both sides; blank markers are dropped so
+    an empty string can't match every line."""
+    if not isinstance(message, str) or not message:
+        return False
+    norm = [m.replace(VS16, "").strip() for m in markers if isinstance(m, str)]
+    norm = [m for m in norm if m]
+    if not norm:
+        return False
+    for line in message.replace(VS16, "").splitlines():
+        if line.lstrip().startswith(tuple(norm)):
+            return True
+    return False
+
+
+def load_markers(status_dir):
+    """The mirrored ask-marker list, or [] when missing or malformed."""
+    try:
+        with open(os.path.join(status_dir, ASK_MARKERS_FILE), encoding="utf-8") as f:
+            obj = json.load(f)
+    except (OSError, ValueError):
+        return []
+    markers = obj.get("markers") if isinstance(obj, dict) else None
+    if not isinstance(markers, list) or not all(isinstance(m, str) for m in markers):
+        return []
+    return markers
+
+
+def resolve(event, payload, markers=()):
     """Map a lifecycle event (+ parsed stdin payload) to the status-file record
     to write (sans timestamp), or None to leave the status file untouched. The
     record's shape mirrors the output 1:1 — the ``tool`` key is present only for
@@ -46,11 +82,19 @@ def resolve(event, payload):
     after Stop when the user simply has not replied yet — and every other subtype
     leave the recorded state unchanged, so a finished session stays ``done`` and
     the bell keeps meaning "needs you".
+
+    Stop records ``done``, or ``waiting`` when the final assistant message
+    (``last_assistant_message``) has a line starting with an ask marker: a turn
+    that ends on a flagged question is a block on the user too.
     """
     if event == "Notification":
         if payload.get("notification_type") == "permission_prompt":
             return {"state": "waiting"}
         return None
+    if event == "Stop":
+        if is_ask(payload.get("last_assistant_message"), markers):
+            return {"state": "waiting"}
+        return {"state": "done"}
     state = STATE.get(event)
     if state is None:
         return None
@@ -111,8 +155,11 @@ def main():
         payload = json.load(sys.stdin) or {}
     except (ValueError, OSError):
         payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
 
-    rec = resolve(event, payload)
+    markers = load_markers(status_dir) if event == "Stop" else []
+    rec = resolve(event, payload, markers)
     if rec is None:
         return  # unmapped event, or a Notification subtype that must not escalate
     rec["ts"] = int(time.time() * 1000)
