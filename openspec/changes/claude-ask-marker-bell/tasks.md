@@ -13,7 +13,7 @@
 
 ## 3. Tests
 
-- [ ] 3.1 `30-hooks.test.ts`: add the forwarder cases listed in design.md § Proof, using the per-case procedure there (delete status file, Global config update, poll marker file, run bundled forwarder under `dtach -n …/probe_abc123.dtach`, poll status file, wait for the probe socket to go; restore setting in `afterEach`); verify `xvfb-run -a npm test` passes, and that the `waiting` cases fail against the unmodified forwarder
+- [x] 3.1 `30-hooks.test.ts`: add the forwarder cases listed in design.md § Proof, using the per-case procedure there (delete status file, Global config update, poll marker file, run bundled forwarder under `dtach -n …/probe_abc123.dtach`, poll status file, wait for the probe socket to go; restore setting in `afterEach`); verify `xvfb-run -a npm test` passes, and that the `waiting` cases fail against the unmodified forwarder
 
 ## 4. Docs
 

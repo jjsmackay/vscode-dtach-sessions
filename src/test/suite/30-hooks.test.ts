@@ -1,8 +1,9 @@
 import * as assert from 'assert';
+import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { EXTENSION_ID, HOME, SOCKET_DIR, useSessionHooks } from '../helpers';
+import { EXTENSION_ID, HOME, SOCKET_DIR, STATUS_DIR, useSessionHooks, waitFor } from '../helpers';
 
 const CLAUDE_DIR = path.join(HOME, '.claude');
 const SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
@@ -70,5 +71,94 @@ describe('Claude status hooks', () => {
     assert.strictEqual(s.model, 'keep-me');
     assert.deepStrictEqual(s.hooks, { Stop: [{ hooks: [OTHER] }] });
     assert.ok(!fs.existsSync(HOOK), 'uninstall left the forwarder behind');
+  });
+});
+
+describe('Claude status forwarder: ask markers', () => {
+  useSessionHooks();
+
+  const MARKERS = path.join(STATUS_DIR, 'ask-markers.json');
+  const PROBE = path.join(SOCKET_DIR, 'probe_abc123.dtach');
+  const STATUS = path.join(STATUS_DIR, 'abc123.json');
+  const PAYLOAD = path.join(HOME, 'stop-payload.json');
+
+  function cfg(): vscode.WorkspaceConfiguration {
+    return vscode.workspace.getConfiguration('dtachSessions');
+  }
+
+  function mirrored(): unknown {
+    try {
+      return JSON.parse(fs.readFileSync(MARKERS, 'utf8')).markers;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Set the marker list (undefined = back to the default) and wait for the
+   * extension to mirror it. Starting from a different value guarantees a
+   * change event, so the file is rewritten even when the list is unchanged. */
+  async function setMarkers(markers: string[] | undefined): Promise<void> {
+    await cfg().update('claudeAskMarkers', ['reset-sentinel'], vscode.ConfigurationTarget.Global);
+    await waitFor(() => JSON.stringify(mirrored()) === '["reset-sentinel"]', 'reset marker list');
+    await cfg().update('claudeAskMarkers', markers, vscode.ConfigurationTarget.Global);
+    const want = JSON.stringify(markers ?? []);
+    await waitFor(() => JSON.stringify(mirrored()) === want, `marker file to list ${want}`);
+  }
+
+  /** Run the bundled forwarder for Stop under a real dtach master, as Claude
+   * would inside a session, and return the state it recorded. */
+  async function stop(payload: object): Promise<string> {
+    const ext = vscode.extensions.getExtension(EXTENSION_ID);
+    assert.ok(ext);
+    const forwarder = path.join(ext.extensionPath, 'scripts', 'claude-status-hook.py');
+    fs.rmSync(STATUS, { force: true });
+    fs.writeFileSync(PAYLOAD, JSON.stringify(payload));
+    const r = cp.spawnSync(
+      'dtach',
+      ['-n', PROBE, 'sh', '-c', 'python3 "$0" Stop < "$1"', forwarder, PAYLOAD],
+      { encoding: 'utf8' }
+    );
+    assert.strictEqual(r.status, 0, `dtach -n failed: ${r.stderr}`);
+    const rec = await waitFor(() => {
+      try {
+        return JSON.parse(fs.readFileSync(STATUS, 'utf8')) as { state: string };
+      } catch {
+        return undefined;
+      }
+    }, 'status file from the forwarder');
+    await waitFor(() => !fs.existsSync(PROBE), 'probe master to exit');
+    return rec.state;
+  }
+
+  afterEach(async () => {
+    for (const key of ['claudeAskMarkers', 'showClaudeStatus']) {
+      if (cfg().inspect(key)?.globalValue !== undefined) {
+        await cfg().update(key, undefined, vscode.ConfigurationTarget.Global);
+      }
+    }
+    fs.rmSync(PROBE, { force: true });
+    fs.rmSync(PAYLOAD, { force: true });
+  });
+
+  const cases: [string, string[] | undefined, object, string][] = [
+    ['default list leaves detection off', undefined, { last_assistant_message: '🟨 ask' }, 'done'],
+    ['a marked line raises waiting', ['🟨'], { last_assistant_message: 'intro\n🟨 ask' }, 'waiting'],
+    ['a marker mid-line does not', ['🟨'], { last_assistant_message: 'see 🟨 below' }, 'done'],
+    ['a marker in a list item does not', ['🟨'], { last_assistant_message: '- 🟨 x' }, 'done'],
+    ['no final message falls back to done', ['🟨'], {}, 'done'],
+    ['blank markers are ignored', ['', ' '], { last_assistant_message: 'anything' }, 'done'],
+    ['U+FE0F does not affect matching', ['⚠️'], { last_assistant_message: '⚠ check' }, 'waiting'],
+    ['a changed list applies without a reinstall', ['❓'], { last_assistant_message: '❓ ok?' }, 'waiting'],
+  ];
+  for (const [title, markers, payload, want] of cases) {
+    it(`Stop: ${title}`, async () => {
+      await setMarkers(markers);
+      assert.strictEqual(await stop(payload), want);
+    });
+  }
+
+  it('mirrors the marker list while status display is off', async () => {
+    await cfg().update('showClaudeStatus', false, vscode.ConfigurationTarget.Global);
+    await setMarkers(['🟨']);
   });
 });
