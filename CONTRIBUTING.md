@@ -42,6 +42,7 @@ The body becomes the commit message on `main`, so write it for a future reader o
 ```sh
 npm run compile              # tsc -> out/
 xvfb-run -a npm test         # integration suite (Linux; needs dtach and xvfb)
+npm run test:container       # the same suite in Docker, no host packages
 npx @vscode/vsce package     # -> dtach-sessions-<version>.vsix
 openspec validate --all
 ```
