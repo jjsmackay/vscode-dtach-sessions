@@ -157,6 +157,26 @@ describe('Claude status forwarder: ask markers', () => {
     });
   }
 
+  // The extension always rewrites the file, so corrupt it behind its back to
+  // reach the forwarder's missing/malformed fallback.
+  const broken: [string, string | undefined][] = [
+    ['missing', undefined],
+    ['not JSON', '{not json'],
+    ['markers not a list', JSON.stringify({ markers: '🟨' })],
+    ['a non-string marker', JSON.stringify({ markers: ['🟨', 1] })],
+  ];
+  for (const [title, body] of broken) {
+    it(`Stop: a ${title} marker file falls back to done`, async () => {
+      await setMarkers(['🟨']);
+      if (body === undefined) {
+        fs.rmSync(MARKERS);
+      } else {
+        fs.writeFileSync(MARKERS, body);
+      }
+      assert.strictEqual(await stop({ last_assistant_message: '🟨 ask' }), 'done');
+    });
+  }
+
   it('mirrors the marker list while status display is off', async () => {
     await cfg().update('showClaudeStatus', false, vscode.ConfigurationTarget.Global);
     await setMarkers(['🟨']);

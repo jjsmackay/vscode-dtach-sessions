@@ -197,7 +197,13 @@ export function writeAskMarkers(socketDir: string, markers: string[]): void {
     fs.writeFileSync(tmp, body);
     fs.renameSync(tmp, target);
   } catch {
-    fs.rmSync(tmp, { force: true });
+    // Best-effort: a socketDir that isn't a directory (ENOTDIR) must not
+    // escape into activate() or the config listener.
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // nothing to clean up
+    }
   }
 }
 
