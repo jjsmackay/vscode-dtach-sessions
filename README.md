@@ -243,40 +243,73 @@ and recreate those sessions under the new naming.
 
 ## Verifying a build
 
-No unit suite. Run through these against a build:
+### Automated
 
-1. **+** → `web` creates `~/.dtach-sessions/web_<hash>.dtach`, opens a shell, and
-   a `web` row appears with a relative age.
-2. Click the row: a live TUI renders immediately and the row shows as attached
-   (green icon).
-3. With `startupCommand` set to `claude`, a freshly created session auto-runs it.
-4. Rename `web` → `api`: the socket becomes `api_<hash>.dtach`, the row and
-   terminal relabel, and the session stays live.
-5. Kill `api`: the process is gone (`pgrep -f _<hash>.dtach` finds nothing) and
-   the socket is removed. Renaming did not orphan it.
-6. With two sessions attached, reload the remote window: both reattach, each
-   once, and focus stays put. Fully close and reopen VS Code: the same, with no
-   plain-shell tab left behind for either session. Detach one first and only
-   the other comes back.
-7. Select several rows → Kill, or Kill All from the `…` menu: a dialog
-   confirms, then all gone.
-8. Drag-select and right-click copy work natively in the attached terminal.
-9. Kill a session's dtach process without removing its socket
-   (`pkill -9 -f _<hash>.dtach`): the row keeps listing, any Claude status badge
-   on it clears, and clicking it opens a working shell on the same
-   `_<hash>.dtach` socket with a one-line notice — no warning about
-   `dtachSessions.dtachPath`.
-10. Right-click a folder with no session: the QuickPick shows only "New
-   session"; accepting the prefilled name creates it, rooted there. Right-click
-   again: an **Attach** row for it now appears above "New session"; picking
-   "New session" a second time creates `<folder>-2`. Edit the input to a custom
-   name before accepting "New session": the Attach row(s) stay visible and
-   selectable throughout.
-11. Click Kill on a row: no dialog; the row reads `Kill?` with ✓ and ✕. ✕
-   restores it, and so does waiting 5 seconds. Arm it again, then click Kill on
-   another row: the first reverts and the second is armed. ✓ kills it. Restart
-   arms the same way (`Restart?`); rename an armed row before confirming and ✓
-   still acts on the renamed session.
+`npm test` launches a real VS Code under a virtual display, loads the extension
+from `out/`, drives its commands and checks both the sidebar rows and the host
+(dtach processes, sockets, `/proc/net/unix`, status files). It runs against a
+throwaway `HOME`, so your own sessions and `~/.claude/settings.json` are never
+touched. Linux only. It needs `dtach`, `python3`, `lsof` and `xvfb`, plus the
+libraries Electron needs to start (package names for Debian 13 and Ubuntu
+24.04; GitHub's runners already have the libraries):
+
+```sh
+sudo apt-get install dtach xvfb libnss3 libatk-bridge2.0-0t64 libgtk-3-0t64 \
+  libgbm1 libasound2t64 libxss1 libsecret-1-0 libxkbfile1
+xvfb-run -a npm test                         # current stable VS Code
+VSCODE_VERSION=1.90.0 xvfb-run -a npm test   # the engine floor
+```
+
+The first run downloads VS Code into `.vscode-test/`. CI runs the same suite
+on every pull request against both versions.
+
+It covers these checks:
+
+- **1.** **+** → `web` creates `~/.dtach-sessions/web_<hash>.dtach`, opens a shell, and
+  a `web` row appears with a relative age.
+- **2.** Click the row: the terminal is a dtach `-a` client and the row reads as
+  attached. Detach keeps the session alive.
+- **3.** With `startupCommand` set, a freshly created session auto-runs it; a later
+  attach does not.
+- **4.** Rename `web` → `api`: the socket becomes `api_<hash>.dtach`, the row
+  relabels, and the session stays live.
+- **5.** Kill `api`: the process is gone (`pgrep -f _<hash>.dtach` finds nothing) and
+  the socket is removed. Renaming did not orphan it.
+- **7.** Select several rows → Kill, or Kill All from the `…` menu: a dialog
+  confirms, then all gone; dismissing it kills nothing.
+- **9.** Kill a session's dtach process without removing its socket
+  (`pkill -9 -f _<hash>.dtach`): the row keeps listing, any Claude status badge
+  on it clears, and clicking it opens a working shell on the same
+  `_<hash>.dtach` socket with a one-line notice — no warning about
+  `dtachSessions.dtachPath`.
+- **10.** Right-click a folder with no session: the QuickPick shows only "New
+  session"; accepting the prefilled name creates it, rooted there. Right-click
+  again: an **Attach** row for it now appears above "New session"; picking
+  "New session" a second time creates `<folder>-2`. Edit the input to a custom
+  name before accepting "New session": the Attach row(s) stay visible and
+  selectable throughout.
+- **11.** Click Kill on a row: no dialog; the row reads `Kill?` with ✓ and ✕. ✕
+  restores it, and so does waiting 5 seconds. Arm it again, then click Kill on
+  another row: the first reverts and the second is armed. ✓ kills it. Restart
+  arms the same way (`Restart?`); rename an armed row before confirming and ✓
+  still acts on the renamed session.
+
+Plus Install and Uninstall Claude Status Hooks: install is idempotent and
+uninstall leaves other hooks alone.
+
+### Manual
+
+What a test can't see. Run these against a packaged build on a Remote-SSH host:
+
+- **2.** Click a row: a live TUI renders immediately and the row's icon is green.
+- **4.** Renaming an attached session relabels its terminal tab.
+- **6.** With two sessions attached, reload the remote window: both reattach, each
+  once, and focus stays put. Fully close and reopen VS Code: the same, with no
+  plain-shell tab left behind for either session. Detach one first and only
+  the other comes back.
+- **8.** Drag-select and right-click copy work natively in the attached terminal.
+- **Dimming.** Detached rows are dimmed; a detached row that is waiting keeps its
+  full-strength amber bell.
 
 ## Contributing
 

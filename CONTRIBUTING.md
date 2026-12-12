@@ -41,11 +41,12 @@ The body becomes the commit message on `main`, so write it for a future reader o
 
 ```sh
 npm run compile              # tsc -> out/
+xvfb-run -a npm test         # integration suite (Linux; needs dtach and xvfb)
 npx @vscode/vsce package     # -> dtach-sessions-<version>.vsix
 openspec validate --all
 ```
 
-There is no unit suite. Run the acceptance checks in [README.md § Verifying a build](README.md#verifying-a-build) against a packaged build on a Remote-SSH host, and add a check when a change adds behaviour.
+`npm test` runs the automated acceptance checks in real VS Code against a throwaway `HOME`; CI runs it on every pull request against VS Code 1.90.0 and stable. Then run the manual checks in [README.md § Verifying a build](README.md#verifying-a-build) against a packaged build on a Remote-SSH host. When a change adds behaviour, add a test under `src/test/suite/`, or a manual check if a test can't see it.
 
 ## Shared contracts
 

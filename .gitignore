@@ -18,6 +18,9 @@ __pycache__/
 # VS Code extension package
 *.vsix
 
+# VS Code builds downloaded by the integration tests
+.vscode-test/
+
 # OS / editor cruft
 .DS_Store
 Thumbs.db
