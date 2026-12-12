@@ -182,9 +182,19 @@ export function writeAskMarkers(socketDir: string, markers: string[]): void {
   const dir = statusDir(socketDir);
   const target = path.join(dir, 'ask-markers.json');
   const tmp = `${target}.tmp.${process.pid}`;
+  const body = JSON.stringify({ markers });
+  try {
+    // Every window mirrors on activate; skip an unchanged file so the write
+    // doesn't wake every window's status watcher into a refresh.
+    if (fs.readFileSync(target, 'utf8') === body) {
+      return;
+    }
+  } catch {
+    // missing or unreadable: write it
+  }
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify({ markers }));
+    fs.writeFileSync(tmp, body);
     fs.renameSync(tmp, target);
   } catch {
     fs.rmSync(tmp, { force: true });

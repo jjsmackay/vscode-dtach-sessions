@@ -47,14 +47,14 @@ def is_ask(message, markers):
     an empty string can't match every line."""
     if not isinstance(message, str) or not message:
         return False
-    norm = [m.replace(VS16, "").strip() for m in markers if isinstance(m, str)]
-    norm = [m for m in norm if m]
-    if not norm:
+    prefixes = tuple(
+        p for p in (m.replace(VS16, "").strip() for m in markers if isinstance(m, str)) if p
+    )
+    if not prefixes:
         return False
-    for line in message.replace(VS16, "").splitlines():
-        if line.lstrip().startswith(tuple(norm)):
-            return True
-    return False
+    return any(
+        line.lstrip().startswith(prefixes) for line in message.replace(VS16, "").splitlines()
+    )
 
 
 def load_markers(status_dir):
