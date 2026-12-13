@@ -11,7 +11,8 @@ Showing each session's live Claude run-state in the panel: the state vocabulary 
 The panel SHALL display the live run-state of a Claude Code instance running
 inside each session, appended to that session's row description. The state
 vocabulary SHALL be exactly: **working**, **tool:`<name>`** (a tool is running,
-with its name), **waiting** (blocked awaiting a tool-permission decision),
+with its name), **waiting** (blocked awaiting a tool-permission decision, or a
+finished turn whose final message is marked as an ask),
 **done** (Claude finished its turn — the user's move), and **idle** (a fresh
 session not yet prompted, or otherwise quiet). The **waiting** state SHALL denote
 a genuine block only; a session that is merely finished-and-unanswered SHALL be
@@ -34,6 +35,11 @@ does today; an **idle** session SHALL likewise render no badge.
 
 - **WHEN** the session's Claude is blocked awaiting a tool-permission decision
 - **THEN** the row shows a "waiting" badge
+
+#### Scenario: Claude finished on a marked ask
+
+- **WHEN** the session's Claude finished its turn with a final message carrying a configured ask marker
+- **THEN** the row shows a "waiting" badge, which persists until the next prompt
 
 #### Scenario: Claude finished its turn
 
