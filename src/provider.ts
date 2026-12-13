@@ -114,9 +114,16 @@ export interface DtachConfig {
   startupCommand: string;
   reflectProcessTitle: boolean;
   showClaudeStatus: boolean;
+  claudeAskMarkers: string[];
   reapStaleClientsOnAttach: boolean;
   reattachOnStartup: boolean;
   sortBy: SortBy;
+}
+
+/** A setting's value as a string array: settings.json is hand-editable, so the
+ * schema is advisory. Anything that isn't a string list collapses to []. */
+function stringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 }
 
 export function config(): DtachConfig {
@@ -130,6 +137,7 @@ export function config(): DtachConfig {
     startupCommand: c.get<string>('startupCommand', ''),
     reflectProcessTitle: c.get<boolean>('reflectProcessTitle', true),
     showClaudeStatus: c.get<boolean>('showClaudeStatus', true),
+    claudeAskMarkers: stringArray(c.get<unknown>('claudeAskMarkers', [])),
     reapStaleClientsOnAttach: c.get<boolean>('reapStaleClientsOnAttach', true),
     reattachOnStartup: c.get<boolean>('reattachOnStartup', true),
     sortBy: (SORT_BY_VALUES as string[]).includes(sortBy) ? (sortBy as SortBy) : 'created',
@@ -161,6 +169,42 @@ const STALE_MS = 120_000;
  * forwarder derives the same path from the socket it finds via /proc. */
 export function statusDir(socketDir: string): string {
   return path.join(socketDir, 'status');
+}
+
+/**
+ * Mirror the ask-marker setting to `status/ask-markers.json`, where the hook
+ * forwarder (which has no VS Code config) reads it on Stop. Written via a temp
+ * name that doesn't end in `.json`, then renamed, so neither the forwarder nor
+ * `readStatuses` sees a torn file. Best-effort: a failure leaves detection off
+ * or stale, never breaks the extension.
+ */
+export function writeAskMarkers(socketDir: string, markers: string[]): void {
+  const dir = statusDir(socketDir);
+  const target = path.join(dir, 'ask-markers.json');
+  const tmp = `${target}.tmp.${process.pid}`;
+  const body = JSON.stringify({ markers });
+  try {
+    // Every window mirrors on activate; skip an unchanged file so the write
+    // doesn't wake every window's status watcher into a refresh.
+    if (fs.readFileSync(target, 'utf8') === body) {
+      return;
+    }
+  } catch {
+    // missing or unreadable: write it
+  }
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(tmp, body);
+    fs.renameSync(tmp, target);
+  } catch {
+    // Best-effort: a socketDir that isn't a directory (ENOTDIR) must not
+    // escape into activate() or the config listener.
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // nothing to clean up
+    }
+  }
 }
 
 /** Remove a session's per-hash status file (best-effort; a missing file is the

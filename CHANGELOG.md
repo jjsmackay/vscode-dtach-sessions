@@ -5,6 +5,18 @@ All notable changes to the **dtach Sessions** extension are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **The bell rings for a turn that ends on a question.** Set
+  `dtachSessions.claudeAskMarkers` to the marker your Claude output style puts
+  at the start of a question line (for example `["🟨"]`). A finished turn whose
+  final message has such a line shows the amber `waiting` bell, and counts in
+  the activity-bar badge, until your next prompt, instead of `done`. Empty (the
+  default) leaves this off. Re-run **Install Claude Status Hooks** to pick up
+  the new forwarder.
+
 ## [0.7.0] - 2026-12-05
 
 ### Changed

@@ -146,15 +146,25 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   Claude" signal — PATH is unreliable on the extension host) + not-installed + a
   `globalState` dismissal flag.
 - The forwarder's event→state decision lives in one pure `resolve(event,
-  payload)` (testable without `/proc`): `Stop`→`done`, `SessionStart`→`idle`,
-  prompts/tool as before. **`Notification` is classified by its stdin
+  payload, markers)` (testable without `/proc`): `SessionStart`→`idle`,
+  prompts/tool as before. **`Stop`** → `waiting` when a `splitlines()` line of
+  the payload's `last_assistant_message`, `lstrip()`ped, starts with an ask
+  marker (U+FE0F stripped both sides, blank markers dropped), else `done`. The
+  markers come from `dtachSessions.claudeAskMarkers` (machine-scoped, default
+  `[]` = off), which the extension mirrors to `status/ask-markers.json`
+  (`writeAskMarkers`, temp name not ending `.json`) on activate and on a change
+  to that setting or `socketDir`, regardless of `showClaudeStatus`. The
+  forwarder has no VS Code config, so the file is how a setting change reaches
+  it without a reinstall; it reads the file on `Stop` only, and anything
+  missing or malformed means no markers. `readStatuses` skips it (no
+  `state`/`ts`). **`Notification` is classified by its stdin
   `notification_type`** — only `permission_prompt` raises `waiting` (the amber
   bell); `idle_prompt` (auto-fires ~60s after a finished turn) and every other
   subtype return `None`, leaving the recorded state untouched so a finished
-  session stays `done`. This keeps the bell = "genuinely blocked", so the
-  activity-bar waiting count is trustworthy. Reads the subtype from the stdin
-  payload (single hook registration — no per-matcher entries, so install/
-  uninstall are unchanged). An extension upgrade needs **Install Claude Hooks
+  session stays `done`. This keeps the bell = "genuinely blocked" (a permission
+  prompt, or a marked ask), so the activity-bar waiting count is trustworthy.
+  Reads the subtype from the stdin payload (single hook registration — no
+  per-matcher entries, so install/uninstall are unchanged). An extension upgrade needs **Install Claude Hooks
   re-run** to copy the new forwarder to `~/.dtach-sessions/hook`.
 - Status presentation derives from one `effectiveState(status)` (decay applied
   once) so the badge, icon, and time can't disagree. Icon: `loading~spin`

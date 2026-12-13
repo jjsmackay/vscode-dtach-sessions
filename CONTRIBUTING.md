@@ -52,6 +52,8 @@ openspec validate --all
 
 The Claude hook forwarder (`scripts/claude-status-hook.py`) shares no code with the extension: it writes `status/<hash>.json` and `src/provider.ts` reads it. A change to the status file format or state rules must land on both sides in the same PR.
 
+The same goes for `status/ask-markers.json` (`{"markers": [...]}`): the extension writes it from `dtachSessions.claudeAskMarkers`, and the forwarder reads it on Stop. A change to its name, shape or matching rules lands on both sides in one PR.
+
 ## Releases
 
 1. Add the version's section to `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
