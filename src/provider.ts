@@ -592,10 +592,10 @@ interface TerminalTab {
   color?: string;
   /** The lookup in flight, if any. */
   lookup?: Promise<void>;
-  /** Where an unidentified tab is up to: `deferred` (asked about while colours
-   * were off, so not looked up), `first` lookup, `missed` (waiting for a
-   * terminal to open), or `retry`, the last lookup before it is forgotten. */
-  phase: 'deferred' | 'first' | 'missed' | 'retry';
+  /** Where an unidentified tab is up to: `new` (no lookup finished; stays here
+   * while colours are off), `missed` (waiting for a terminal to open), or
+   * `retry`, the last lookup before it is forgotten. */
+  phase: 'new' | 'missed' | 'retry';
 }
 
 /**
@@ -633,7 +633,7 @@ export class TerminalTabDecorations implements vscode.FileDecorationProvider {
         } else if (tab.color !== (enabled ? colors.get(tab.terminal) : undefined)) {
           changed.push(tab.uri);
         }
-      } else if (enabled && tab.phase === 'deferred') {
+      } else if (enabled && tab.phase === 'new' && !tab.lookup) {
         this.tabs.delete(key); // VS Code asks afresh, which looks it up
         changed.push(tab.uri);
       }
@@ -669,20 +669,17 @@ export class TerminalTabDecorations implements vscode.FileDecorationProvider {
     const key = uri.toString();
     let tab = this.tabs.get(key);
     if (!tab) {
-      tab = { uri, phase: 'deferred' };
+      tab = { uri, phase: 'new' };
       this.tabs.set(key, tab);
     }
     if (!this.enabled()) {
       tab.color = undefined;
       if (!tab.terminal && !tab.lookup) {
-        tab.phase = 'deferred';
+        tab.phase = 'new';
       }
       return undefined;
     }
     if (!tab.terminal && tab.phase !== 'missed') {
-      if (tab.phase === 'deferred') {
-        tab.phase = 'first';
-      }
       tab.lookup ??= this.identify(key, tab, id);
       await tab.lookup;
     }
@@ -968,9 +965,11 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
         waiting += 1;
       }
       const color = tabColor(state);
-      const terminal = color && terminalBySocket(session);
-      if (color && terminal) {
-        tabColors.set(terminal, color);
+      if (color) {
+        const terminal = terminalBySocket(session);
+        if (terminal) {
+          tabColors.set(terminal, color);
+        }
       }
     }
     return { waiting, tabColors };
