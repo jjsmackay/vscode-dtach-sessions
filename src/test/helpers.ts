@@ -22,13 +22,18 @@ function assertIsolated(): void {
   assert.strictEqual(os.homedir(), HOME, 'extension host HOME is not the temp HOME');
 }
 
-/** The live tree provider the view renders, via activate()'s exports. */
-export async function provider(): Promise<DtachTreeProvider> {
+/** What activate() returned: the live instances behind the view and tabs. */
+export async function api(): Promise<DtachSessionsApi> {
   const ext = vscode.extensions.getExtension<DtachSessionsApi>(EXTENSION_ID);
   assert.ok(ext, 'extension not found');
-  const api = ext.isActive ? ext.exports : await ext.activate();
-  assert.ok(api?.provider, 'activate() did not return the provider');
-  return api.provider;
+  const exported = ext.isActive ? ext.exports : await ext.activate();
+  assert.ok(exported?.provider, 'activate() did not return the provider');
+  return exported;
+}
+
+/** The live tree provider the view renders. */
+export async function provider(): Promise<DtachTreeProvider> {
+  return (await api()).provider;
 }
 
 /** Poll `fn` until it returns a truthy value, then return it. */
@@ -236,8 +241,12 @@ export async function killAllSessions(): Promise<void> {
     }
     fs.rmSync(path.join(SOCKET_DIR, f), { force: true });
   }
-  fs.rmSync(STATUS_DIR, { recursive: true, force: true });
+  // Emptied, not replaced: the extension watches this directory from activate,
+  // and removing it would end the watch for every later test.
   fs.mkdirSync(STATUS_DIR, { recursive: true });
+  for (const f of fs.readdirSync(STATUS_DIR)) {
+    fs.rmSync(path.join(STATUS_DIR, f), { recursive: true, force: true });
+  }
   const cfg = vscode.workspace.getConfiguration('dtachSessions');
   if (cfg.inspect('startupCommand')?.globalValue !== undefined) {
     await cfg.update('startupCommand', undefined, vscode.ConfigurationTarget.Global);
