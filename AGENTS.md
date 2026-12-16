@@ -179,14 +179,14 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   once) so the badge, icon, and time can't disagree. Icon: `loading~spin`
   codicon for working/tool (motion is the cue, so the codicon-colour wash on
   selection is moot — that's *why* a spinner works where a coloured codicon
-  wouldn't); baked amber bell `media/state-waiting.svg` for waiting (colour IS
+  wouldn't); baked amber bell `media/state-waiting.svg` for waiting while attached (colour IS
   the signal, so it must be a baked SVG like `terminal-green.svg`); `$(check)`
   themed codicon for `done` — here colour is *not* load-bearing (a check's
   meaning rides on its shape), so a themed codicon is fine despite the selection
   wash, keeping `media/` lean; it is `charts.green` when attached and
   `disabledForeground` when **detached**, so a finished-and-dormant row recedes
-  with its dimmed label — whereas the urgent waiting bell stays full-strength
-  when detached; the attached/plain terminal icon at rest. `waiting` and `done` don't decay (both are legitimate resting states —
+  with its dimmed label; the waiting bell likewise falls back to a
+  `disabledForeground` codicon when **detached** (it still counts in the badge); the attached/plain terminal icon at rest. `waiting` and `done` don't decay (both are legitimate resting states —
   `done` persists until the next prompt). The row's relative time is
   `relativeAge(status.ts)` when a status exists (activity-relative — tracks the
   agent), falling back to socket `mtimeMs` otherwise; the tooltip keeps the
@@ -267,8 +267,8 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   no-decay rule for `waiting`/`done` is untouched.
 - Detached rows are dimmed via a `FileDecorationProvider`
   (`DetachedRowDecorations`), **not** a `TreeItem` treatment (VS Code has none):
-  it tints the row **label** only and leaves `iconPath` untouched — so a detached
-  session that needs you keeps its full-strength amber bell on a dimmed name.
+  it tints the row **label** only and leaves `iconPath` untouched; `SessionItem` mutes the
+  waiting and done icons on detached rows itself.
   Decorations key off `TreeItem.resourceUri`, so each row gets a **synthetic**
   `dtach-session://<hash>` URI (`sessionResourceUri`) used purely as a key — a
   real socket path would hijack label/icon derivation (file-icon theme +
