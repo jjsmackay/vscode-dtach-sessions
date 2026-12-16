@@ -23,16 +23,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dtach and xvfb
-        run: sudo apt-get update && sudo apt-get install -y dtach xvfb
-
-      - run: npm ci
-
       - uses: actions/cache@v6
         with:
           path: .vscode-test
@@ -40,4 +30,6 @@ jobs:
           # cached build is not the current one.
           key: vscode-test-${{ runner.os }}-${{ matrix.vscode }}
 
-      - run: xvfb-run -a npm test
+      # The same image `npm run test:container` builds locally, so CI and a
+      # developer's run share dtach, Node and the Electron libraries.
+      - run: npm run test:container

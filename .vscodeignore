@@ -16,3 +16,4 @@ tsconfig.json
 out/test/**
 .vscode-test/**
 .github/**
+test/**
