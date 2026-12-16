@@ -50,7 +50,7 @@ Not verified: Remote-SSH. The source shows no remote-specific path.
 
 **Never colour on a name match.** The socket-argument and registry steps of `findTerminalForSocket` move into a helper that it and the colour map share. The name fallback stays in `findTerminalForSocket` only. A rename while attached still matches through the registry.
 
-**Sync on `onDidChangeTreeData`, beside `updateBadge`.** `getChildren` runs only while the view is visible, so syncing there would miss a hidden view. Status writes and terminal open/close already fire that event. A change to `colorTerminalTabs` triggers a refresh.
+**Sync on `onDidChangeTreeData`, beside `updateBadge`.** `getChildren` runs only while the view is visible, so syncing there would miss a hidden view. Status writes and terminal open/close already fire that event. A change to `colorTerminalTabs` or `showClaudeStatus` triggers a refresh, so turning either off clears the tabs at once.
 
 **Theme colours `charts.yellow` and `charts.green`.** The done check already uses `charts.green`. The amber bell is a baked SVG (`#D29922`), so the two ambers differ slightly; a decoration accepts only a theme colour.
 

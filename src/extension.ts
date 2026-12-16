@@ -1295,7 +1295,12 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     vscode.window.registerFileDecorationProvider(tabDecorations),
     provider.onDidChangeTreeData(syncAttention),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('dtachSessions.colorTerminalTabs')) {
+      // Either one going off must clear the tabs at once. (Live updates after
+      // showClaudeStatus comes on still need a reload: see watchClaudeStatus.)
+      if (
+        e.affectsConfiguration('dtachSessions.colorTerminalTabs') ||
+        e.affectsConfiguration('dtachSessions.showClaudeStatus')
+      ) {
         provider.refresh();
       }
     }),

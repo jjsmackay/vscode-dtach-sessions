@@ -332,8 +332,7 @@ describe('terminal tab colours', () => {
     writeStatus(hash, 'waiting');
     await waitShown(uri, AMBER);
 
-    await setConfig('showClaudeStatus', false);
-    (await provider()).refresh();
+    await setConfig('showClaudeStatus', false); // clears the tab by itself
     await waitShown(uri, undefined);
     const before = lookups(idOf(uri));
     assert.strictEqual(await ask(freshUri(idOf(uri))), undefined);
