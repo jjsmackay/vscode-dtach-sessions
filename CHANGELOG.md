@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Terminal tabs show which session needs you.** An attached session's tab text
+  turns amber while its Claude is waiting and green when it is done, matching the
+  sidebar row, even with the sidebar hidden. Turn it off with
+  `dtachSessions.colorTerminalTabs`.
+
 ### Changed
 
 - **The waiting bell goes grey on detached rows.** It is amber only while the

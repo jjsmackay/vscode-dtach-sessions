@@ -114,6 +114,7 @@ export interface DtachConfig {
   startupCommand: string;
   reflectProcessTitle: boolean;
   showClaudeStatus: boolean;
+  colorTerminalTabs: boolean;
   claudeAskMarkers: string[];
   reapStaleClientsOnAttach: boolean;
   reattachOnStartup: boolean;
@@ -137,6 +138,7 @@ export function config(): DtachConfig {
     startupCommand: c.get<string>('startupCommand', ''),
     reflectProcessTitle: c.get<boolean>('reflectProcessTitle', true),
     showClaudeStatus: c.get<boolean>('showClaudeStatus', true),
+    colorTerminalTabs: c.get<boolean>('colorTerminalTabs', true),
     claudeAskMarkers: stringArray(c.get<unknown>('claudeAskMarkers', [])),
     reapStaleClientsOnAttach: c.get<boolean>('reapStaleClientsOnAttach', true),
     reattachOnStartup: c.get<boolean>('reattachOnStartup', true),
@@ -388,14 +390,12 @@ export function rekeyTerminal(oldSocket: string, newSocket: string): void {
 }
 
 /**
- * Find an open terminal attached to the given session. Queried live from
- * vscode.window.terminals, so a terminal the user closed never matches.
- *
- * Matched in order: (1) the socket in the terminal's launch args; (2) the
- * reattach registry, keyed by socket (covers rename-while-attached); and, only
- * when `reflectProcessTitle` is disabled, (3) the pinned terminal name.
+ * The open terminal known for certain to be attached to the session: matched by
+ * (1) the socket in its launch args, then (2) the reattach registry, keyed by
+ * socket (covers rename-while-attached). Never by name, so it is safe where a
+ * wrong match would mislead (tab colour).
  */
-export function findTerminalForSocket(session: { name: string; socket: string }): vscode.Terminal | undefined {
+function terminalBySocket(session: { socket: string }): vscode.Terminal | undefined {
   for (const t of vscode.window.terminals) {
     if (isLiveTerminal(t) && socketFromTerminal(t) === session.socket) {
       return t;
@@ -404,6 +404,21 @@ export function findTerminalForSocket(session: { name: string; socket: string })
   const registered = terminalRegistry.get(session.socket);
   if (registered && isLiveTerminal(registered) && vscode.window.terminals.includes(registered)) {
     return registered;
+  }
+  return undefined;
+}
+
+/**
+ * Find an open terminal attached to the given session. Queried live from
+ * vscode.window.terminals, so a terminal the user closed never matches.
+ *
+ * Matched by socket (`terminalBySocket`), then, only when `reflectProcessTitle`
+ * is disabled, by the pinned terminal name.
+ */
+export function findTerminalForSocket(session: { name: string; socket: string }): vscode.Terminal | undefined {
+  const bySocket = terminalBySocket(session);
+  if (bySocket) {
+    return bySocket;
   }
   // When the terminal is named after the session (reflectProcessTitle off), one
   // whose args don't name the socket can still be matched by name.
@@ -537,6 +552,184 @@ export class DetachedRowDecorations implements vscode.FileDecorationProvider {
       return undefined; // unknown row, or attached in this window → full strength
     }
     return new vscode.FileDecoration(undefined, undefined, new vscode.ThemeColor('disabledForeground'));
+  }
+}
+
+/** Internal command VS Code calls back with the `Terminal` for an instance id
+ * (see `TerminalTabDecorations`). Not contributed in package.json. */
+export const RESOLVE_TERMINAL_COMMAND = '_dtachSessions.resolveTerminal';
+
+/** VS Code's internal marshalling id for a terminal argument: an object carrying
+ * it and an `instanceId` reaches an extension's command as a `Terminal`. */
+const TERMINAL_MARSHALLED_ID = 15;
+
+/** The theme colour a session's terminal tab takes for an effective state, or
+ * undefined for the default colour. */
+function tabColor(state: SessionState | undefined): string | undefined {
+  switch (state) {
+    case 'waiting':
+      return 'charts.yellow';
+    case 'done':
+      return 'charts.green';
+    default:
+      return undefined;
+  }
+}
+
+/** The instance id in a `vscode-terminal:/<workspaceId>/<instanceId>` URI. */
+function terminalInstanceId(uri: vscode.Uri): number | undefined {
+  const m = uri.scheme === 'vscode-terminal' ? uri.path.match(/\/(\d+)$/) : null;
+  return m ? Number(m[1]) : undefined;
+}
+
+/** A terminal tab VS Code has asked about. */
+interface TerminalTab {
+  uri: vscode.Uri;
+  /** The tab's terminal, once identified. An id never changes terminal. */
+  terminal?: vscode.Terminal;
+  /** Theme colour last returned to VS Code. */
+  color?: string;
+  /** The lookup in flight, if any. */
+  lookup?: Promise<void>;
+  /** Where an unidentified tab is up to: `new` (no lookup finished; stays here
+   * while colours are off), `missed` (waiting for a terminal to open), or
+   * `retry`, the last lookup before it is forgotten. */
+  phase: 'new' | 'missed' | 'retry';
+}
+
+/**
+ * Colours the tab text of session terminals by run-state. VS Code asks every
+ * `FileDecorationProvider` about each terminal tab, by a URI that carries only
+ * an internal instance id. That id is resolved to its exact `Terminal` by having
+ * the built-in `runCommands` call `RESOLVE_TERMINAL_COMMAND`, which makes VS Code
+ * convert the id. All of this is undocumented: anything unexpected leaves the
+ * tab its default colour, and while colours are off no lookup is made.
+ */
+export class TerminalTabDecorations implements vscode.FileDecorationProvider {
+  private readonly _onDidChange = new vscode.EventEmitter<vscode.Uri[]>();
+  readonly onDidChangeFileDecorations = this._onDidChange.event;
+  private readonly tabs = new Map<string, TerminalTab>();
+  private colors: ReadonlyMap<vscode.Terminal, string> = new Map();
+  /** Lookups in flight, by token, with the terminal each was answered with. */
+  private readonly replies = new Map<number, vscode.Terminal | undefined>();
+  private lastToken = 0;
+
+  private enabled(): boolean {
+    const { colorTerminalTabs, showClaudeStatus } = config();
+    return colorTerminalTabs && showClaudeStatus;
+  }
+
+  /** Take each terminal's current colour and have VS Code re-ask about the tabs
+   * whose colour changed. Called on every tree refresh. */
+  sync(colors: ReadonlyMap<vscode.Terminal, string>): void {
+    this.colors = colors;
+    const enabled = this.enabled();
+    const changed: vscode.Uri[] = [];
+    for (const [key, tab] of this.tabs) {
+      if (tab.terminal) {
+        if (!vscode.window.terminals.includes(tab.terminal)) {
+          this.tabs.delete(key); // closed: its tab is gone, nothing to recolour
+        } else if (tab.color !== (enabled ? colors.get(tab.terminal) : undefined)) {
+          changed.push(tab.uri);
+        }
+      } else if (enabled && tab.phase === 'new' && !tab.lookup) {
+        this.tabs.delete(key); // VS Code asks afresh, which looks it up
+        changed.push(tab.uri);
+      }
+    }
+    this.fire(changed);
+  }
+
+  /** Give each unidentified tab its one retry. Called when a terminal opens, in
+   * case VS Code asked about its tab before the extension host knew of it. */
+  retryUnresolved(): void {
+    if (!this.enabled()) {
+      return;
+    }
+    const retry = [...this.tabs.values()].filter((tab) => tab.phase === 'missed');
+    for (const tab of retry) {
+      tab.phase = 'retry';
+    }
+    this.fire(retry.map((tab) => tab.uri));
+  }
+
+  private fire(uris: vscode.Uri[]): void {
+    if (uris.length > 0) {
+      this._onDidChange.fire(uris);
+    }
+  }
+
+  provideFileDecoration(uri: vscode.Uri): vscode.ProviderResult<vscode.FileDecoration> {
+    const id = terminalInstanceId(uri);
+    return id === undefined ? undefined : this.decorate(uri, id);
+  }
+
+  private async decorate(uri: vscode.Uri, id: number): Promise<vscode.FileDecoration | undefined> {
+    const key = uri.toString();
+    let tab = this.tabs.get(key);
+    if (!tab) {
+      tab = { uri, phase: 'new' };
+      this.tabs.set(key, tab);
+    }
+    if (!this.enabled()) {
+      tab.color = undefined;
+      if (!tab.terminal && !tab.lookup) {
+        tab.phase = 'new';
+      }
+      return undefined;
+    }
+    if (!tab.terminal && tab.phase !== 'missed') {
+      tab.lookup ??= this.identify(key, tab, id);
+      await tab.lookup;
+    }
+    // Read after the lookup, so a sync or a setting change during it counts.
+    tab.color = tab.terminal && this.enabled() ? this.colors.get(tab.terminal) : undefined;
+    return tab.color
+      ? new vscode.FileDecoration(undefined, undefined, new vscode.ThemeColor(tab.color))
+      : undefined;
+  }
+
+  private async identify(key: string, tab: TerminalTab, id: number): Promise<void> {
+    tab.terminal = await this.lookUpTerminal(id);
+    tab.lookup = undefined;
+    if (tab.terminal) {
+      return;
+    }
+    if (tab.phase === 'retry') {
+      this.tabs.delete(key);
+    } else {
+      tab.phase = 'missed';
+    }
+  }
+
+  /** The open terminal with this instance id. Lookups overlap, so a token ties
+   * each reply to its request. Never rejects. */
+  private async lookUpTerminal(id: number): Promise<vscode.Terminal | undefined> {
+    const token = ++this.lastToken;
+    this.replies.set(token, undefined);
+    try {
+      await vscode.commands.executeCommand('runCommands', {
+        commands: [
+          {
+            command: RESOLVE_TERMINAL_COMMAND,
+            args: [{ $mid: TERMINAL_MARSHALLED_ID, instanceId: id }, token],
+          },
+        ],
+      });
+    } catch {
+      // runCommands gone or changed: unidentified
+    }
+    const terminal = this.replies.get(token);
+    this.replies.delete(token);
+    return terminal && vscode.window.terminals.includes(terminal) ? terminal : undefined;
+  }
+
+  /** Record VS Code's reply to a lookup. Must not throw: `runCommands` shows the
+   * user an error when the command it runs fails. */
+  acceptTerminal(terminal: vscode.Terminal | undefined, token: number): void {
+    if (this.replies.has(token)) {
+      this.replies.set(token, terminal);
+    }
   }
 }
 
@@ -729,8 +922,9 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
   /**
    * List sessions joined to their live status by hash, honouring
    * `showClaudeStatus` (off ⇒ every status undefined). The single status-join
-   * pass shared by `getChildren` (row rendering) and `countWaiting` (the
-   * activity-bar badge), so the two can never disagree about a session's state.
+   * pass shared by `getChildren` (row rendering) and `attention` (the
+   * activity-bar badge and tab colours), so none can disagree about a session's
+   * state.
    */
   private sessionsWithStatus(): { session: DtachSession; status?: SessionStatus }[] {
     const cfg = config();
@@ -757,16 +951,30 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
   }
 
   /**
-   * Count sessions whose effective (post-decay) run-state is `waiting` — the
-   * attention figure for the activity-bar badge. Returns 0 when the status
-   * feature is off (every joined status is then undefined). Shares the join and
-   * `effectiveState` source with the per-row badge and icon, so the badge can
-   * never disagree with the rows.
+   * What the sessions' effective (post-decay) run-states ask for outside the
+   * rows: how many are `waiting` (the activity-bar badge), and the theme colour
+   * of each attached session's terminal tab, where it has one. Both are empty
+   * when the status feature is off (every joined status is then undefined).
+   * Shares the join and `effectiveState` source with the per-row badge and icon,
+   * so neither can disagree with the rows.
    */
-  countWaiting(): number {
-    return this.sessionsWithStatus().filter(
-      ({ status }) => effectiveState(status) === 'waiting'
-    ).length;
+  attention(): { waiting: number; tabColors: Map<vscode.Terminal, string> } {
+    let waiting = 0;
+    const tabColors = new Map<vscode.Terminal, string>();
+    for (const { session, status } of this.sessionsWithStatus()) {
+      const state = effectiveState(status);
+      if (state === 'waiting') {
+        waiting += 1;
+      }
+      const color = tabColor(state);
+      if (color) {
+        const terminal = terminalBySocket(session);
+        if (terminal) {
+          tabColors.set(terminal, color);
+        }
+      }
+    }
+    return { waiting, tabColors };
   }
 
   /**
@@ -826,7 +1034,7 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
       case 'status': {
         // Joins statuses itself (rather than taking a pre-joined list) so
         // listSessions() stays a single self-contained entry point; reuses the
-        // same effectiveState the row icon and countWaiting() derive from, so
+        // same effectiveState the row icon and attention() derive from, so
         // this order can never disagree with what a row shows.
         const statuses = showClaudeStatus ? readStatuses(socketDir) : undefined;
         return sessions.sort((a, b) => {

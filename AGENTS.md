@@ -34,7 +34,7 @@ human on a Remote-SSH host.
   `HOME` (so the default socket dir and `~/.claude` are throwaway);
   `suite/*.test.ts` drive commands and assert on rows and host state;
   `helpers.ts` holds the prompt stubs and waits. Tests reach the live provider
-  through `activate()`'s return value, `{ provider }`.
+  through `activate()`'s return value, `{ provider, tabDecorations }`.
 Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
 
 ## Workflow
@@ -260,8 +260,8 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   restart-in-place. Every other caller wants this too: an exited terminal isn't
   "attached", holds no reapable client pid, and can't be renamed into.
 - Status suppression for a dead session happens in **`statusFor`** — the one join
-  every consumer passes through — so the row badge, row icon, `countWaiting`
-  badge, and `status` sort order cannot disagree, and a pre-reboot `waiting` can't
+  every consumer passes through — so the row badge, row icon, waiting-count
+  badge, tab colour, and `status` sort order cannot disagree, and a pre-reboot `waiting` can't
   leave a bell nothing is waiting on. It leaves the status *file* alone
   (`removeStatus` fires on kill, where intent is explicit), so the deliberate
   no-decay rule for `waiting`/`done` is untouched.
@@ -276,6 +276,30 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   `sync()`, which fires `onDidChangeFileDecorations` for every row so dimming
   tracks attach-state on the same refresh signal as the icons; attach detection
   reuses `findTerminalForSocket`, so it tracks the same attach state as the icons.
+- Terminal tab text is coloured by run-state (`TerminalTabDecorations`, setting
+  `colorTerminalTabs`, default on): `charts.yellow` for waiting, `charts.green`
+  for done. VS Code asks every `FileDecorationProvider` about each terminal tab
+  by `vscode-terminal:/<workspaceId>/<instanceId>` (sometimes with a title
+  fragment, so the id is read from the path), and the API exposes no matching id.
+  To get the `Terminal`, we run the built-in `runCommands` with our uncontributed
+  `_dtachSessions.resolveTerminal` and `{ $mid: 15, instanceId }`: VS Code
+  converts that argument on the way in. A token pairs each reply with its
+  request, since lookups overlap, and the handler must not throw, because
+  `runCommands` shows the error. All undocumented: if it changes, tabs fall back
+  to the default colour and `50-tab-colours.test.ts` fails. Don't rank ids
+  against `window.terminals` instead: a hidden or closed terminal shifts the
+  count and colours the wrong tab.
+  **Retry rule:** a resolved URI is cached until its terminal closes; an
+  unresolved one is looked up once more, when the next terminal opens, then
+  forgotten. VS Code re-asks at once about every fired URI, so firing an
+  unresolvable one on each refresh would repeat its lookup forever. With either
+  setting off no lookup is made; URIs asked about meanwhile are remembered and
+  fired when colours come back on.
+  **Sync point:** `syncAttention` in `activate()`, on `onDidChangeTreeData`, takes
+  the badge count and the terminal-to-colour map from one `attention()` pass. Not
+  `getChildren`, which runs only while the view is visible. The map matches
+  terminals with `terminalBySocket` (args, then registry), never by name: the
+  name fallback is in `findTerminalForSocket` only.
 - Integration tests (`src/test/`): prompt stubs work because the suite compiles
   into `out/test/` **inside** the extension folder, so the extension host hands
   tests the same `vscode` API object as the extension; move the tests out and
@@ -283,4 +307,6 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   `ELECTRON_RUN_AS_NODE` from its env, or a run started from a VS Code terminal
   can reach that window's IPC. mocha stays on `^11`: mocha 12 needs Node
   >= 20.19 and VS Code 1.90's extension host runs Node 20.9, so a bump breaks the
-  `1.90.0` CI leg. Retries are on only when `CI` is set, so a local flake shows.
+  `1.90.0` CI leg. `killAllSessions()` empties the status directory rather than
+  replacing it: the extension's watcher is made once at activate and dies with
+  the directory. Retries are on only when `CI` is set, so a local flake shows.
