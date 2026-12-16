@@ -9,6 +9,7 @@ Changes are spec-driven via [OpenSpec](https://github.com/Fission-AI/OpenSpec). 
 - One branch per change, named after the change slug (e.g. `feat/<slug>`).
 - Propose, implement, then `openspec archive`: specs synced into `openspec/specs/` and the change moved to `openspec/changes/archive/`. If the archive directory is stamped with the wrong date, rename it to the real one.
 - The `openspec/` tree belongs in the PR.
+- A user-visible change adds its entry under `## [Unreleased]` in `CHANGELOG.md` in the same PR, while the detail is fresh. The release only moves entries under a version heading.
 - Changes with no behaviour or spec impact (pure docs, CI) may skip the proposal.
 
 ## Merging
@@ -56,9 +57,10 @@ The same goes for `status/ask-markers.json` (`{"markers": [...]}`): the extensio
 
 ## Releases
 
-1. Add the version's section to `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
+1. Move the `Unreleased` entries in `CHANGELOG.md` into a section for the version ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
 2. Bump `package.json` and commit as `chore(release): <version>`.
-3. Push a `v<version>` tag. `.github/workflows/release.yml` packages the extension, publishes it to the Marketplace and creates the GitHub Release from the CHANGELOG section.
+3. Push the commit and wait for the `Test` run on `main` to pass. The release workflow runs no tests, and a published version number can't be reused.
+4. Push a `v<version>` tag. `.github/workflows/release.yml` packages the extension, publishes it to the Marketplace and creates the GitHub Release from the CHANGELOG section. The Marketplace can keep listing the old version for several minutes after the publish job passes.
 
 ## Secrets and private detail
 

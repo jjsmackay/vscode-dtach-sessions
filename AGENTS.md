@@ -8,6 +8,7 @@ acceptance checks.
 
 ## Commands
 ```sh
+npm ci            # after a pull that changes package-lock.json
 npm run compile   # tsc -p ./  ->  out/   (also runs on vscode:prepublish)
 npm run watch     # tsc -watch
 xvfb-run -a npm test       # integration suite in real VS Code (VSCODE_VERSION=1.90.0 for the floor)
@@ -50,6 +51,13 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   context in a follow-up PR comment.
 
 ## Gotchas
+- `vsce package` compiles the tests too, so a stale `node_modules` fails the
+  build with "Cannot find module 'mocha'". Run `npm ci`.
+- `code --install-extension` from inside a dtach session fails with `connect
+  ENOENT …vscode-ipc-….sock`: the shell outlives the window whose
+  `VSCODE_IPC_HOOK_CLI` it inherited. Set that variable to a live
+  `$XDG_RUNTIME_DIR/vscode-ipc-*.sock` (try newest first) and use the `code` in
+  the newest `~/.vscode-server/bin/*/bin/remote-cli/`. Reload the window after.
 - The extension host does **not** source `.bashrc` — `dtach` may not be on PATH;
   that's why `dtachSessions.dtachPath` exists.
 - Socket names are `<prefix><name>_<hash>.dtach`. The `_<hash>` is a
@@ -164,8 +172,9 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   session stays `done`. This keeps the bell = "genuinely blocked" (a permission
   prompt, or a marked ask), so the activity-bar waiting count is trustworthy.
   Reads the subtype from the stdin payload (single hook registration — no
-  per-matcher entries, so install/uninstall are unchanged). An extension upgrade needs **Install Claude Hooks
-  re-run** to copy the new forwarder to `~/.dtach-sessions/hook`.
+  per-matcher entries, so install/uninstall are unchanged). An extension
+  upgrade needs **Install Claude Status Hooks** re-run to copy the new
+  forwarder to `~/.dtach-sessions/hook`.
 - Status presentation derives from one `effectiveState(status)` (decay applied
   once) so the badge, icon, and time can't disagree. Icon: `loading~spin`
   codicon for working/tool (motion is the cue, so the codicon-colour wash on
