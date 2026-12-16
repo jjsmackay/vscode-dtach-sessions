@@ -7,6 +7,8 @@ import { exec } from 'child_process';
 import {
   DtachTreeProvider,
   DetachedRowDecorations,
+  TerminalTabDecorations,
+  RESOLVE_TERMINAL_COMMAND,
   DtachSession,
   readBoundSockets,
   socketIsBound,
@@ -1236,26 +1238,28 @@ function toSession(item: SessionItem | DtachSession): DtachSession {
 /**
  * Set the activity-bar attention badge to the count of waiting sessions, so a
  * Claude blocked on the user is visible even with the view collapsed. A zero
- * count clears the badge. countWaiting() already returns 0 when the status
- * feature is off, so this naturally shows nothing then.
+ * count clears the badge. The count is already 0 when the status feature is
+ * off, so this naturally shows nothing then.
  */
-function updateBadge(view: vscode.TreeView<SessionItem>, provider: DtachTreeProvider): void {
-  const value = provider.countWaiting();
+function updateBadge(view: vscode.TreeView<SessionItem>, value: number): void {
   view.badge = value
     ? { value, tooltip: `${value} session${value === 1 ? '' : 's'} waiting` }
     : undefined;
 }
 
 /** What `activate()` exposes. Read only by the integration tests, which need the
- * live provider (its armed slot and rows) rather than a fresh instance. */
+ * live provider (its armed slot and rows) and tab decorations rather than fresh
+ * instances. */
 export interface DtachSessionsApi {
   provider: DtachTreeProvider;
+  tabDecorations: TerminalTabDecorations;
 }
 
 export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
   mementoState = context.workspaceState;
   extensionPath = context.extensionPath;
   const decorations = new DetachedRowDecorations();
+  const tabDecorations = new TerminalTabDecorations();
   const provider = new DtachTreeProvider(context.extensionUri, decorations);
   context.subscriptions.push(provider); // clears a pending auto-disarm timer
   const view = vscode.window.createTreeView('dtachSessionsView', {
@@ -1267,16 +1271,34 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
   // back the ones this window had attached.
   void reattachOnStartup(provider);
 
-  // Keep the activity-bar waiting badge in sync. Every state transition that
+  // Keep the activity-bar waiting badge and the terminal tab colours in sync,
+  // from one pass over the sessions. Every state transition that
   // matters already fires onDidChangeTreeData (status-file watch, terminal
-  // open/close, visibility), so riding that one event keeps the badge correct
-  // without threading updates through each command.
-  updateBadge(view, provider);
+  // open/close, visibility), so riding that one event keeps both correct
+  // without threading updates through each command. Not getChildren, which runs
+  // only while the view is visible.
+  const syncAttention = () => {
+    const { waiting, tabColors } = provider.attention();
+    updateBadge(view, waiting);
+    tabDecorations.sync(tabColors);
+  };
+  syncAttention();
 
   context.subscriptions.push(
     view,
     vscode.window.registerFileDecorationProvider(decorations),
-    provider.onDidChangeTreeData(() => updateBadge(view, provider)),
+    vscode.commands.registerCommand(
+      RESOLVE_TERMINAL_COMMAND,
+      (terminal: vscode.Terminal | undefined, token: number) =>
+        tabDecorations.acceptTerminal(terminal, token)
+    ),
+    vscode.window.registerFileDecorationProvider(tabDecorations),
+    provider.onDidChangeTreeData(syncAttention),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('dtachSessions.colorTerminalTabs')) {
+        provider.refresh();
+      }
+    }),
     view.onDidChangeVisibility((e) => {
       if (e.visible) {
         provider.refresh();
@@ -1284,7 +1306,10 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     }),
     // Keep the attached-state icon honest: re-render when a terminal opens
     // (attach), closes, or is disposed (detach, kill, rename).
-    vscode.window.onDidOpenTerminal(() => provider.refresh()),
+    vscode.window.onDidOpenTerminal(() => {
+      provider.refresh();
+      tabDecorations.retryUnresolved();
+    }),
     vscode.window.onDidCloseTerminal((t) => {
       const socket = unregisterTerminal(t);
       // The window going away closes every terminal too; that must not count as
@@ -1373,7 +1398,7 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     context.subscriptions.push(statusWatcher);
   }
   void maybeNudgeInstall(context);
-  return { provider };
+  return { provider, tabDecorations };
 }
 
 export function deactivate(): void {

@@ -401,6 +401,11 @@
           "default": true,
           "description": "Show the live run-state of a Claude Code instance running inside each session (working / tool / waiting / done / idle) on its sidebar row. waiting (the amber bell) means Claude is blocked on you: a tool-permission prompt, or a finished turn whose final message is marked as an ask (see dtachSessions.claudeAskMarkers). Requires the status hooks: run 'dtach Sessions: Install Claude Status Hooks'. Linux remote hosts only (the forwarder reads /proc); other hosts simply show no status."
         },
+        "dtachSessions.colorTerminalTabs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Colour the text of each attached session's terminal tab by its Claude run-state: amber when waiting, green when done, the default colour otherwise. Needs dtachSessions.showClaudeStatus."
+        },
         "dtachSessions.claudeAskMarkers": {
           "type": "array",
           "scope": "machine",
