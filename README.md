@@ -141,6 +141,28 @@ the row on `done` rather than ringing. On a detached row the calm `done` check
 mutes to grey with the dimmed label, while the urgent bell keeps its colour, so a
 dim row with a bright bell reads as "dormant session that needs you".
 
+### Terminal tab colours
+
+An attached session's terminal tab takes the same state: its text is amber while
+the session is waiting, green when it is done, and the default colour otherwise.
+It updates with the sidebar hidden. Set `dtachSessions.colorTerminalTabs` to
+`false` to turn it off; that applies straight away.
+
+The colour follows `dtachSessions.showClaudeStatus`. Turning that on takes a
+window reload before rows and tabs update live.
+
+Only the text is coloured, so there is nothing to see where VS Code shows no
+text:
+
+- A lone terminal, because VS Code hides the tab list until there are two
+  (`terminal.integrated.tabs.hideCondition`).
+- A tab list narrowed to icons.
+
+The selected tab shows VS Code's own selection colour while the tab list has
+keyboard focus. Terminals in the editor area follow
+`workbench.editor.decorations.colors`. A tab the extension can't tie to its
+session for certain keeps the default colour.
+
 ### Ask markers
 
 A turn that ends on a question is a block on you too, but Claude Code's default
@@ -176,6 +198,7 @@ Linux hosts only, and the forwarder needs `python3` on the host. See the
 | `dtachSessions.dtachPath` | `dtach` | Path to the dtach binary; set an absolute path if it is not on `PATH`. |
 | `dtachSessions.reflectProcessTitle` | `true` | Let the running program's title drive the terminal tab (e.g. an agent CLI's live status). The session name still labels the sidebar row. Set `false` to pin the session name on the tab. |
 | `dtachSessions.showClaudeStatus` | `true` | Show a Claude instance's live run-state (working / tool / waiting / done / idle) on each row. Needs the status hooks. Linux only. |
+| `dtachSessions.colorTerminalTabs` | `true` | Colour an attached session's terminal tab text by its Claude run-state: amber when waiting, green when done. Needs `showClaudeStatus`. See [Terminal tab colours](#terminal-tab-colours). |
 | `dtachSessions.claudeAskMarkers` | `[]` | Line-start markers that flag a finished Claude turn as an ask, showing `waiting` instead of `done` (e.g. `["🟨"]`). Empty is off. Machine-scoped. See [Ask markers](#ask-markers). |
 | `dtachSessions.reapStaleClientsOnAttach` | `true` | Reap orphaned dtach clients before attaching so the new client redraws cleanly. Disable if you deliberately attach one session from several windows. Never touches the session itself. Linux only. |
 | `dtachSessions.reattachOnStartup` | `true` | Reattach, when the window opens, the sessions that were attached in it when it closed. Sessions whose dtach process is gone are left for you to click. |
@@ -316,6 +339,9 @@ uninstall leaves other hooks alone. And the bundled forwarder, run on Stop
 under a real dtach master, records `waiting` only for a final message with a
 line starting with a configured ask marker, and `done` otherwise.
 
+And terminal tab colours: the colour each tab gets as status files change, that
+only the session's own tab is coloured, and that the setting turns it off.
+
 ### Manual
 
 What a test can't see. Run these against a packaged build on a Remote-SSH host:
@@ -333,6 +359,11 @@ What a test can't see. Run these against a packaged build on a Remote-SSH host:
   Claude Status Hooks. A Claude turn ending in a line that starts with 🟨 shows
   the amber bell and bumps the activity-bar badge; a plain turn shows `done`;
   the next prompt clears the bell.
+- **13.** Attach two sessions running Claude and hide the Sessions view. A
+  permission prompt in one turns its terminal tab text amber; answering it
+  returns the tab to the default colour; a finished turn turns it green. Other
+  terminals stay uncoloured. Turn `dtachSessions.colorTerminalTabs` off and the
+  colours clear; turn it back on and they return.
 
 ## Contributing
 
