@@ -39,6 +39,29 @@ async function contextValue(name: string): Promise<string | undefined> {
 describe('liveness, folder picker, inline confirm (README checks 9-11)', () => {
   useSessionHooks();
 
+  it('a waiting bell is amber while attached and grey once detached', async () => {
+    const name = uniqueName('bell');
+    const { socket, hash } = await createSession(name);
+    fs.mkdirSync(STATUS_DIR, { recursive: true });
+    fs.writeFileSync(
+      path.join(STATUS_DIR, `${hash}.json`),
+      JSON.stringify({ state: 'waiting', ts: Date.now() })
+    );
+    await waitFor(async () => (await description(name)).startsWith('waiting'), 'waiting badge');
+
+    const attached = (await waitRow(name)).iconPath;
+    assert.ok(attached instanceof vscode.Uri, 'attached bell should be the baked SVG');
+    assert.ok(attached.path.endsWith('/state-waiting.svg'));
+
+    await vscode.commands.executeCommand('dtachSessions.detach', (await waitRow(name)).session);
+    await waitFor(() => terminalFor(socket) === undefined, 'terminal to close');
+    const detached = await waitRow(name);
+    assert.ok(String(detached.description).startsWith('waiting'), 'badge lost on detach');
+    const icon = detached.iconPath as vscode.ThemeIcon;
+    assert.strictEqual(icon.id, 'bell');
+    assert.strictEqual(icon.color?.id, 'disabledForeground');
+  });
+
   it('9: a dead master keeps its row, drops its status, and restarts in place on attach', async () => {
     const name = uniqueName('dead');
     const createdAt = Date.now();

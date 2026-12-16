@@ -130,16 +130,16 @@ only its entries. Each session row then reflects what its Claude is doing:
 | State | Row shows | Meaning |
 | --- | --- | --- |
 | working / tool | spinner + `working` or `tool: <name>` | Claude is processing your turn. |
-| waiting | amber bell + `waiting` | Claude needs you: it is blocked on a tool-permission decision, or its turn ended on a marked ask (see below). |
+| waiting | amber bell (grey when detached) + `waiting` | Claude needs you: it is blocked on a tool-permission decision, or its turn ended on a marked ask (see below). |
 | done | green check + `done` | Claude finished its turn. Your move. |
 | idle | plain row, age only | A fresh or quiet session. |
 
-The amber bell means Claude is genuinely blocked on you, so the
+The bell means Claude is genuinely blocked on you, so the
 **activity-bar badge** counting waiting sessions stays trustworthy even with the
 view collapsed. An idle prompt (Claude waiting ~60s after a finished turn) leaves
-the row on `done` rather than ringing. On a detached row the calm `done` check
-mutes to grey with the dimmed label, while the urgent bell keeps its colour, so a
-dim row with a bright bell reads as "dormant session that needs you".
+the row on `done` rather than ringing. On a detached row both the
+`done` check and the `waiting` bell mute to grey with the dimmed label. A
+detached waiting session still counts in the activity-bar badge.
 
 ### Terminal tab colours
 
@@ -353,8 +353,8 @@ What a test can't see. Run these against a packaged build on a Remote-SSH host:
   plain-shell tab left behind for either session. Detach one first and only
   the other comes back.
 - **8.** Drag-select and right-click copy work natively in the attached terminal.
-- **Dimming.** Detached rows are dimmed; a detached row that is waiting keeps its
-  full-strength amber bell.
+- **Dimming.** Detached rows are dimmed; a detached row that is waiting shows
+  a grey bell, which turns amber on attach.
 - **12.** Set `dtachSessions.claudeAskMarkers` to `["🟨"]` and re-run Install
   Claude Status Hooks. A Claude turn ending in a line that starts with 🟨 shows
   the amber bell and bumps the activity-bar badge; a plain turn shows `done`;

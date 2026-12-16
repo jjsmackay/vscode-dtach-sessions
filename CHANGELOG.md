@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sidebar row, even with the sidebar hidden. Turn it off with
   `dtachSessions.colorTerminalTabs`.
 
+### Changed
+
+- **The waiting bell goes grey on detached rows.** It is amber only while the
+  session is attached in this window, matching the `done` check. A detached
+  waiting session still shows `waiting` and still counts in the activity-bar
+  badge.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added

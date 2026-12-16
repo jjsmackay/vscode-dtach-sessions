@@ -494,9 +494,8 @@ export function sessionResourceUri(session: { socket: string }): vscode.Uri {
 /**
  * Dims detached session rows: a `FileDecorationProvider` returning a muted
  * `color` for rows whose session is not attached in this window. It tints the
- * label only (never `iconPath`), so a detached session that needs the user keeps
- * its full-strength run-state icon (e.g. the amber bell) on a dimmed name —
- * making attach-state an always-present row treatment, independent of the icon.
+ * label only (never `iconPath`); SessionItem mutes the waiting and done icons on
+ * detached rows itself.
  * Attach detection reuses `findTerminalForSocket` (the pid-registry-backed path),
  * so dimming survives a window reload the same way the icon does.
  */
@@ -780,7 +779,7 @@ export class SessionItem extends vscode.TreeItem {
 
     // Icon by effective run-state: a spinner for busy (motion is the cue, so the
     // codicon-colour wash on selection is moot here), a baked amber bell for
-    // waiting (where colour IS the signal and must survive selection — same
+    // attached waiting (where colour IS the signal and must survive selection — same
     // reason the attached green is a baked SVG, not a recoloured codicon), a
     // green check for done (a check's meaning rides on its shape, so the
     // colour-wash on selection is acceptable and a themed codicon suffices), and
@@ -791,13 +790,16 @@ export class SessionItem extends vscode.TreeItem {
         this.iconPath = new vscode.ThemeIcon('loading~spin');
         break;
       case 'waiting':
-        this.iconPath =
-          icons?.waiting ?? new vscode.ThemeIcon('bell', new vscode.ThemeColor('charts.yellow'));
+        // Amber when attached; muted when detached, so the row recedes whole
+        // with its dimmed label. Grey carries no signal of its own, so a themed
+        // codicon will do there.
+        this.iconPath = attached
+          ? icons?.waiting ?? new vscode.ThemeIcon('bell', new vscode.ThemeColor('charts.yellow'))
+          : new vscode.ThemeIcon('bell', new vscode.ThemeColor('disabledForeground'));
         break;
       case 'done':
         // Green when attached; muted when detached so a finished-and-dormant
-        // session recedes with its dimmed label. The waiting bell, by contrast,
-        // stays full-strength when detached (urgency must not dim).
+        // session recedes with its dimmed label, like the waiting bell above.
         this.iconPath = new vscode.ThemeIcon(
           'check',
           new vscode.ThemeColor(attached ? 'charts.green' : 'disabledForeground')

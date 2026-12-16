@@ -112,7 +112,7 @@ Run-state and attach-state SHALL coexist independently on a row.
 
 The panel SHALL reflect a session's effective run-state in its row **icon**, in
 addition to the description text. **working** and **tool** SHALL use an animated
-spinner icon (motion signalling "busy"). **waiting** SHALL use an
+spinner icon (motion signalling "busy"). **waiting** SHALL use, on a row attached in this window, an
 attention-coloured icon that retains its colour when its row is selected (i.e. a
 pre-coloured image asset, not a themed codicon, since VS Code recolours codicons
 to the selection foreground on selection). **done** SHALL use a check glyph
@@ -129,7 +129,7 @@ terminal when attached in this window, plain terminal otherwise).
 
 #### Scenario: Waiting session icon
 
-- **WHEN** a session's effective state is waiting
+- **WHEN** an attached session's effective state is waiting
 - **THEN** its row icon uses the attention colour, so it stands out as needing the user
 
 #### Scenario: Done session shows a check
@@ -144,7 +144,7 @@ terminal when attached in this window, plain terminal otherwise).
 
 #### Scenario: Waiting colour survives row selection
 
-- **WHEN** a waiting row is selected in the tree
+- **WHEN** an attached waiting row is selected in the tree
 - **THEN** its icon keeps its attention colour (not washed to the selection foreground)
 
 ### Requirement: Activity-relative session time
@@ -224,10 +224,10 @@ badge SHALL be shown.
 The panel SHALL visually de-emphasise (dim) the row of any session that is not
 attached in the current window, so attach-state is legible as an always-present
 row treatment. The dimming SHALL apply to the row label. The **waiting**
-(attention) icon SHALL remain at full strength on a detached row, so a detached
-session that needs the user still stands out; the **done** (resting) check icon
-SHALL be shown in a muted colour on a detached row, matching the dimmed label,
-since a finished-and-detached session is dormant. Attached rows SHALL NOT be
+bell and the **done** check icon SHALL both be shown in a muted colour on a
+detached row, matching the dimmed label, so the whole row recedes. A detached
+waiting session SHALL keep its "waiting" badge and SHALL still count toward the
+activity-bar waiting badge. Attached rows SHALL NOT be
 dimmed. The treatment SHALL update when a session's attach-state changes (attach,
 detach, window reload) using the same live attach detection as the row's icon and
 inline actions.
@@ -242,10 +242,10 @@ inline actions.
 - **WHEN** a session is attached in the current window
 - **THEN** its row label is shown at normal strength
 
-#### Scenario: Detached waiting session reads as needing attention
+#### Scenario: Detached waiting session recedes
 
 - **WHEN** a detached session's Claude is waiting on a permission decision
-- **THEN** the row label is dimmed but the amber waiting icon remains at full strength
+- **THEN** the row label is dimmed and the bell is shown muted, not amber, while the description still shows "waiting" and the session still counts toward the activity-bar badge
 
 #### Scenario: Detached done session recedes
 
