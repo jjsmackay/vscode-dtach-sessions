@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
 ### Added
 
 - **The bell rings for a turn that ends on a question.** Set
@@ -16,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the activity-bar badge, until your next prompt, instead of `done`. Empty (the
   default) leaves this off. Re-run **Install Claude Status Hooks** to pick up
   the new forwarder.
+
+### Fixed
+
+- **Attached terminals open in the session's folder.** Each tab's folder label
+  now shows where that session's shell is, instead of VS Code's default folder
+  for every session. If the folder can't be resolved or no longer exists, the
+  terminal opens at the default as before.
 
 ## [0.7.0] - 2026-12-05
 
@@ -295,6 +304,7 @@ only — no behaviour changes.
   native integrated terminals on the remote extension host, with terminal
   reuse that survives a window reload.
 
+[0.8.0]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/jjsmackay/vscode-dtach-sessions/compare/v0.4.1...v0.5.0
