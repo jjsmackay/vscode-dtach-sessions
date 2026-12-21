@@ -27,7 +27,7 @@ Selecting an "Attach" item SHALL open that session (reusing its open terminal if
 
 Reuse ("Attach") items SHALL remain selectable while the user edits the input value; the QuickPick's default value-based item filtering SHALL NOT hide them.
 
-Matching is by name (basename) only; session working directory is not persisted, so two unrelated folders sharing a basename share one name family.
+Matching is by name (basename) only. A session's recorded working directory (see session-attach, "Session working directory is recorded") SHALL NOT be used for family matching, so two unrelated folders sharing a basename share one name family.
 
 #### Scenario: Folder has no session yet
 - **WHEN** the user right-clicks a folder `detach-sessions` with no existing session and accepts the prefilled input

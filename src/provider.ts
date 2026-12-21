@@ -183,7 +183,6 @@ export function statusDir(socketDir: string): string {
 export function writeAskMarkers(socketDir: string, markers: string[]): void {
   const dir = statusDir(socketDir);
   const target = path.join(dir, 'ask-markers.json');
-  const tmp = `${target}.tmp.${process.pid}`;
   const body = JSON.stringify({ markers });
   try {
     // Every window mirrors on activate; skip an unchanged file so the write
@@ -194,18 +193,35 @@ export function writeAskMarkers(socketDir: string, markers: string[]): void {
   } catch {
     // missing or unreadable: write it
   }
+  // Best-effort: a socketDir that isn't a directory (ENOTDIR) must not escape
+  // into activate() or the config listener.
+  writeFileAtomic(target, body);
+}
+
+/** Publish `body` at `target` via a temp name that doesn't end in `.json`,
+ * then rename, so a reader never sees a torn file. Creates the parent
+ * directory. Best-effort: never throws. */
+function writeFileAtomic(target: string, body: string): void {
+  const tmp = `${target}.tmp.${process.pid}`;
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(tmp, body);
     fs.renameSync(tmp, target);
   } catch {
-    // Best-effort: a socketDir that isn't a directory (ENOTDIR) must not
-    // escape into activate() or the config listener.
     try {
       fs.rmSync(tmp, { force: true });
     } catch {
       // nothing to clean up
     }
+  }
+}
+
+/** True when `p` exists and is a directory. */
+export function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
   }
 }
 
@@ -216,6 +232,58 @@ export function writeAskMarkers(socketDir: string, markers: string[]): void {
  * than reconstructing the path. */
 export function removeStatus(socketDir: string, hash: string): void {
   fs.rmSync(path.join(statusDir(socketDir), `${hash}.json`), { force: true });
+}
+
+/** The directory holding per-hash working-directory records, beside the
+ * sockets. Kept apart from `status/`: Claude's SessionEnd deletes the status
+ * file, and the status watcher has no business waking on a cwd write. The hook
+ * forwarder derives the same path from the socket it finds via /proc. */
+export function cwdDir(socketDir: string): string {
+  return path.join(socketDir, 'cwd');
+}
+
+function cwdRecordPath(socketDir: string, hash: string): string {
+  return path.join(cwdDir(socketDir), `${hash}.json`);
+}
+
+/**
+ * The session's last recorded shell working directory, or undefined when there
+ * is no record or it is unreadable, malformed or not an absolute path. Says
+ * nothing about whether the directory still exists; the caller checks that at
+ * the moment it matters.
+ */
+export function readCwdRecord(socketDir: string, hash: string): string | undefined {
+  try {
+    const obj = JSON.parse(fs.readFileSync(cwdRecordPath(socketDir, hash), 'utf8'));
+    const cwd = obj && typeof obj === 'object' ? obj.cwd : undefined;
+    return typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Record `dir` as the session's last known shell working directory in
+ * `cwd/<hash>.json` (`{"cwd", "ts"}`), so it survives the master dying. Only an
+ * absolute path that is an existing directory is written, and an unchanged one
+ * is skipped. Published via a temp name that doesn't end in `.json`, then
+ * renamed, so a reader never sees a torn file. Best-effort: never throws.
+ */
+export function writeCwdRecord(socketDir: string, hash: string, dir: string): void {
+  if (!path.isAbsolute(dir) || !isDirectory(dir) || readCwdRecord(socketDir, hash) === dir) {
+    return;
+  }
+  writeFileAtomic(cwdRecordPath(socketDir, hash), JSON.stringify({ cwd: dir, ts: Date.now() }));
+}
+
+/** Remove a session's working-directory record (best-effort; a missing file is
+ * fine). */
+export function removeCwdRecord(socketDir: string, hash: string): void {
+  try {
+    fs.rmSync(cwdRecordPath(socketDir, hash), { force: true });
+  } catch {
+    // best-effort
+  }
 }
 
 /**

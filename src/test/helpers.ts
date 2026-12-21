@@ -13,6 +13,7 @@ import type { DtachSession, DtachTreeProvider, SessionItem } from '../provider';
 export const HOME = process.env.DTACH_IT_HOME ?? '';
 export const SOCKET_DIR = path.join(HOME, '.dtach-sessions');
 export const STATUS_DIR = path.join(SOCKET_DIR, 'status');
+export const CWD_DIR = path.join(SOCKET_DIR, 'cwd');
 export const EXTENSION_ID = 'CleverMonkey.dtach-sessions';
 
 /** Refuse to run anywhere but the runner's temp HOME, so a test can never reach
@@ -247,6 +248,7 @@ export async function killAllSessions(): Promise<void> {
   for (const f of fs.readdirSync(STATUS_DIR)) {
     fs.rmSync(path.join(STATUS_DIR, f), { recursive: true, force: true });
   }
+  fs.rmSync(CWD_DIR, { recursive: true, force: true });
   const cfg = vscode.workspace.getConfiguration('dtachSessions');
   if (cfg.inspect('startupCommand')?.globalValue !== undefined) {
     await cfg.update('startupCommand', undefined, vscode.ConfigurationTarget.Global);
@@ -254,6 +256,16 @@ export async function killAllSessions(): Promise<void> {
   const p = await provider();
   p.disarm();
   p.refresh();
+}
+
+/** The folder `cwd/<hash>.json` names, or undefined when there is no
+ * readable record. */
+export function cwdRecord(hash: string): string | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(CWD_DIR, `${hash}.json`), 'utf8')).cwd;
+  } catch {
+    return undefined;
+  }
 }
 
 /** cwd of a live process, or undefined once it has gone. */
@@ -310,4 +322,77 @@ export function useSessionHooks(): void {
       sandbox = undefined;
     }
   });
+}
+
+// --- Working-directory helpers ---------------------------------------------------
+
+/** A fresh folder under the test HOME. */
+export function tempFolder(base: string): string {
+  return fs.mkdtempSync(path.join(HOME, `${base}-`));
+}
+
+/** Create a session whose shell has `cd`'d into `folder` (via startupCommand,
+ * the extension's own sendText into the new terminal). */
+export async function sessionIn(name: string, folder: string): Promise<{ socket: string; hash: string }> {
+  await vscode.workspace
+    .getConfiguration('dtachSessions')
+    .update('startupCommand', `cd '${folder}'`, vscode.ConfigurationTarget.Global);
+  const made = await createSession(name);
+  let last: string | undefined;
+  await waitFor(() => (last = shellCwd(made.hash)) === folder, 'session shell to enter the folder').catch(
+    (e: Error) => {
+      throw new Error(`${e.message} (shell is in ${last}, want ${folder})`);
+    }
+  );
+  return made;
+}
+
+/** Detach `name`, then wait until the create terminal's `-A` client has exited
+ * and only the master is left: the master is that client's child, so a client
+ * still exiting is a second process with a child on the socket. */
+export async function detachToMaster(name: string, hash: string): Promise<void> {
+  await detach(name);
+  await waitFor(
+    () => pgrepHash(hash).filter((p) => cmdline(p).includes('-A')).length === 1,
+    'create client to exit'
+  );
+}
+
+/** Attach to `name` and return the attach client's pid once it has exec'd. */
+export async function attachClient(name: string, socket: string): Promise<number> {
+  await vscode.commands.executeCommand('dtachSessions.attach', await session(name));
+  const term = await waitFor(() => terminalFor(socket), 'attach terminal');
+  const pid = await waitFor(() => term.processId, 'terminal pid');
+  await waitFor(() => cmdline(pid)[0] === name, 'attach client exec');
+  const argv = cmdline(pid);
+  assert.ok(argv.includes('-a') && !argv.includes('-A'), 'terminal pid is not a dtach -a client');
+  return pid;
+}
+
+/**
+ * Put a wrapper named `lsof` first on the extension host's PATH (tests share its
+ * process, so its exec calls see the change). `fail` makes every call fail;
+ * otherwise it logs the call and runs the real lsof. `failPidLookup` fails only
+ * the `lsof -t <socket>` pid lookup, forcing the pgrep fallback (which also
+ * sees attached clients) on hosts where lsof answers it. Returns the log path
+ * and a restore function.
+ */
+export function shimLsof(
+  fail: boolean,
+  failPidLookup = false
+): { log: string; restore: () => void } {
+  const dir = fs.mkdtempSync(path.join(HOME, 'lsof-shim-'));
+  const log = path.join(dir, 'calls.log');
+  const real = (process.env.PATH ?? '')
+    .split(':')
+    .map((d) => path.join(d, 'lsof'))
+    .find((p) => fs.existsSync(p));
+  const pidLookup = failPidLookup ? `[ "$1" = -t ] && exit 1\n` : '';
+  const body = fail
+    ? 'exit 1'
+    : `${pidLookup}echo "$*" >> '${log}'\nexec '${real}' "$@"`;
+  fs.writeFileSync(path.join(dir, 'lsof'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = `${dir}:${saved}`;
+  return { log, restore: () => (process.env.PATH = saved) };
 }

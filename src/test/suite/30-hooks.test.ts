@@ -3,7 +3,17 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { EXTENSION_ID, HOME, SOCKET_DIR, STATUS_DIR, useSessionHooks, waitFor } from '../helpers';
+import {
+  CWD_DIR,
+  EXTENSION_ID,
+  HOME,
+  SOCKET_DIR,
+  STATUS_DIR,
+  cwdRecord,
+  tempFolder,
+  useSessionHooks,
+  waitFor,
+} from '../helpers';
 
 const CLAUDE_DIR = path.join(HOME, '.claude');
 const SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
@@ -105,20 +115,37 @@ describe('Claude status forwarder: ask markers', () => {
     await waitFor(() => JSON.stringify(mirrored()) === want, `marker file to list ${want}`);
   }
 
-  /** Run the bundled forwarder for Stop under a real dtach master, as Claude
-   * would inside a session, and return the state it recorded. */
-  async function stop(payload: object): Promise<string> {
+  /** Run the bundled forwarder for `event` under a real dtach master, as Claude
+   * would inside a session, and wait for it to finish. The session shell `cd`s
+   * to `shellDir` first when given, so its cwd differs from the master's. */
+  async function fire(event: string, payload: object, shellDir?: string): Promise<void> {
     const ext = vscode.extensions.getExtension(EXTENSION_ID);
     assert.ok(ext);
     const forwarder = path.join(ext.extensionPath, 'scripts', 'claude-status-hook.py');
-    fs.rmSync(STATUS, { force: true });
     fs.writeFileSync(PAYLOAD, JSON.stringify(payload));
     const r = cp.spawnSync(
       'dtach',
-      ['-n', PROBE, 'sh', '-c', 'python3 "$0" Stop < "$1"', forwarder, PAYLOAD],
-      { encoding: 'utf8' }
+      [
+        '-n',
+        PROBE,
+        'sh',
+        '-c',
+        'cd "${3:-.}" && python3 "$0" "$1" < "$2"; true',
+        forwarder,
+        event,
+        PAYLOAD,
+        shellDir ?? '',
+      ],
+      { encoding: 'utf8', cwd: HOME }
     );
     assert.strictEqual(r.status, 0, `dtach -n failed: ${r.stderr}`);
+    await waitFor(() => !fs.existsSync(PROBE), 'probe master to exit');
+  }
+
+  /** Run the forwarder for Stop and return the state it recorded. */
+  async function stop(payload: object): Promise<string> {
+    fs.rmSync(STATUS, { force: true });
+    await fire('Stop', payload);
     const rec = await waitFor(() => {
       try {
         return JSON.parse(fs.readFileSync(STATUS, 'utf8')) as { state: string };
@@ -126,7 +153,6 @@ describe('Claude status forwarder: ask markers', () => {
         return undefined;
       }
     }, 'status file from the forwarder');
-    await waitFor(() => !fs.existsSync(PROBE), 'probe master to exit');
     return rec.state;
   }
 
@@ -176,6 +202,31 @@ describe('Claude status forwarder: ask markers', () => {
       assert.strictEqual(await stop({ last_assistant_message: '🟨 ask' }), 'done');
     });
   }
+
+  it('records the session shell\'s folder', async () => {
+    const folder = tempFolder('fwd');
+    await fire('UserPromptSubmit', {}, folder);
+    assert.strictEqual(cwdRecord('abc123'), folder);
+  });
+
+  it('an ignored Notification still records the folder and leaves the status alone', async () => {
+    const folder = tempFolder('fwdn');
+    fs.rmSync(STATUS, { force: true });
+    await fire('Notification', { notification_type: 'idle_prompt' }, folder);
+    assert.ok(!fs.existsSync(STATUS), 'an ignored Notification wrote a status');
+    assert.strictEqual(cwdRecord('abc123'), folder);
+  });
+
+  it('SessionEnd removes the status and keeps the folder record', async () => {
+    const folder = tempFolder('fwde');
+    await fire('UserPromptSubmit', {}, folder);
+    assert.ok(fs.existsSync(STATUS), 'no status to remove');
+    assert.strictEqual(cwdRecord('abc123'), folder);
+    await fire('SessionEnd', {}, folder);
+    assert.ok(!fs.existsSync(STATUS), 'SessionEnd left the status');
+    assert.strictEqual(cwdRecord('abc123'), folder, 'SessionEnd touched the record');
+    assert.ok(fs.existsSync(path.join(CWD_DIR, 'abc123.json')));
+  });
 
   it('mirrors the marker list while status display is off', async () => {
     await cfg().update('showClaudeStatus', false, vscode.ConfigurationTarget.Global);
