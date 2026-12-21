@@ -23,6 +23,7 @@ import {
   statusDir,
   removeStatus,
   readCwdRecord,
+  isDirectory,
   writeCwdRecord,
   removeCwdRecord,
   writeAskMarkers,
@@ -379,14 +380,6 @@ async function attachClient(
     return dir && isDirectory(dir) ? dir : undefined;
   };
   return showOrCreateTerminal(session, args, dtachPath, lookup, opts.reap, opts.show);
-}
-
-function isDirectory(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /** Turn an arbitrary string (e.g. a folder name) into a valid session name. */

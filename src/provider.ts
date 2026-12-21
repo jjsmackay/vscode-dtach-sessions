@@ -183,7 +183,6 @@ export function statusDir(socketDir: string): string {
 export function writeAskMarkers(socketDir: string, markers: string[]): void {
   const dir = statusDir(socketDir);
   const target = path.join(dir, 'ask-markers.json');
-  const tmp = `${target}.tmp.${process.pid}`;
   const body = JSON.stringify({ markers });
   try {
     // Every window mirrors on activate; skip an unchanged file so the write
@@ -194,18 +193,35 @@ export function writeAskMarkers(socketDir: string, markers: string[]): void {
   } catch {
     // missing or unreadable: write it
   }
+  // Best-effort: a socketDir that isn't a directory (ENOTDIR) must not escape
+  // into activate() or the config listener.
+  writeFileAtomic(target, body);
+}
+
+/** Publish `body` at `target` via a temp name that doesn't end in `.json`,
+ * then rename, so a reader never sees a torn file. Creates the parent
+ * directory. Best-effort: never throws. */
+function writeFileAtomic(target: string, body: string): void {
+  const tmp = `${target}.tmp.${process.pid}`;
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(tmp, body);
     fs.renameSync(tmp, target);
   } catch {
-    // Best-effort: a socketDir that isn't a directory (ENOTDIR) must not
-    // escape into activate() or the config listener.
     try {
       fs.rmSync(tmp, { force: true });
     } catch {
       // nothing to clean up
     }
+  }
+}
+
+/** True when `p` exists and is a directory. */
+export function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
   }
 }
 
@@ -254,32 +270,10 @@ export function readCwdRecord(socketDir: string, hash: string): string | undefin
  * renamed, so a reader never sees a torn file. Best-effort: never throws.
  */
 export function writeCwdRecord(socketDir: string, hash: string, dir: string): void {
-  if (!path.isAbsolute(dir)) {
+  if (!path.isAbsolute(dir) || !isDirectory(dir) || readCwdRecord(socketDir, hash) === dir) {
     return;
   }
-  try {
-    if (!fs.statSync(dir).isDirectory()) {
-      return;
-    }
-  } catch {
-    return;
-  }
-  if (readCwdRecord(socketDir, hash) === dir) {
-    return;
-  }
-  const target = cwdRecordPath(socketDir, hash);
-  const tmp = `${target}.tmp.${process.pid}`;
-  try {
-    fs.mkdirSync(cwdDir(socketDir), { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify({ cwd: dir, ts: Date.now() }));
-    fs.renameSync(tmp, target);
-  } catch {
-    try {
-      fs.rmSync(tmp, { force: true });
-    } catch {
-      // nothing to clean up
-    }
-  }
+  writeFileAtomic(cwdRecordPath(socketDir, hash), JSON.stringify({ cwd: dir, ts: Date.now() }));
 }
 
 /** Remove a session's working-directory record (best-effort; a missing file is
