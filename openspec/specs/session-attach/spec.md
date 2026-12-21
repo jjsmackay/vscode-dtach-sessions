@@ -19,8 +19,10 @@ The restart SHALL preserve the session's display name and its `_<hash>`
 rename-invariant id, and SHALL run the configured startup command as session
 creation does. It SHALL NOT mint a new socket path or hash.
 
-The restart SHALL NOT be required to reopen in the previous session's working
-directory: that directory was a property of the shell process, which is gone.
+The restart SHALL open the new shell in the session's recorded working
+directory (see "Session working directory is recorded") when one is recorded
+and it is still an existing directory. Otherwise it SHALL open at VS Code's
+default working directory, without reporting the fallback.
 
 The restart SHALL report itself once as information — naming the cause and
 stating that the previous session's output is gone — and SHALL NOT ask for
@@ -46,9 +48,17 @@ confirmation, since the previous output is unrecoverable either way.
 - **WHEN** the user clicks a session whose socket has no dtach master while a terminal for that session is still open but its process has exited
 - **THEN** the exited terminal is not treated as an existing attachment, and the session is restarted in place
 
+#### Scenario: The recorded working directory is restored
+- **WHEN** a session whose shell was last recorded in `/work/api` is restarted in place, with no startup command configured
+- **THEN** the restarted session's shell has `/work/api` as its working directory
+
+#### Scenario: A renamed session's working directory is restored
+- **WHEN** a session whose shell was recorded in `/work/api` is renamed, its master dies, and the user clicks it
+- **THEN** the restarted session's shell has `/work/api` as its working directory
+
 #### Scenario: The previous working directory is not recovered
-- **WHEN** a session is restarted in place
-- **THEN** the terminal opens at the default working directory, because the previous shell's cwd went with its process
+- **WHEN** a session is restarted in place and its recorded directory no longer exists, or it has no record, or its socket has no hash
+- **THEN** the shell opens at VS Code's default working directory, the restart succeeds, and no error or warning is shown
 
 #### Scenario: The restart is reported once
 - **WHEN** a session is restarted in place because its socket had no master
@@ -308,8 +318,11 @@ When the extension creates a new terminal attaching (`dtach -a`) to a live
 session, the terminal SHALL start in the current working directory of the
 session's shell (the dtach master's child process). This SHALL apply to every
 path that creates a fresh `-a` terminal, including reattach on startup and the
-relaunch after a rename with `reflectProcessTitle` off. Restart in place is not
-covered.
+relaunch after a rename with `reflectProcessTitle` off. The shell SHALL be
+identified correctly even while the `dtach -A` client that launched the
+session is still running: that client's child is the master, not the shell,
+and its working directory SHALL NOT be taken as the session's. Restart in
+place is covered by "Attach on click" instead, since it has no live shell.
 
 #### Scenario: Attach opens in the session's folder
 - **WHEN** a session's shell is in `/work/api` and the user attaches to it with no terminal open for it
@@ -318,6 +331,10 @@ covered.
 #### Scenario: Reattach on startup opens in the session's folder
 - **WHEN** a session whose shell is in `/work/api` is reattached on startup
 - **THEN** its attach client's working directory is `/work/api`
+
+#### Scenario: A live create client does not mislead the lookup
+- **WHEN** a session was created in `/work`, its shell has since changed to `/work/api`, and the `dtach -A` client that created it is still running
+- **THEN** the session's working directory resolves to `/work/api`, not `/work`
 
 ### Requirement: Attach working directory is resolved lazily and safely
 The session's working directory SHALL be resolved only when a new attach
@@ -332,3 +349,41 @@ directory and the attach SHALL proceed normally.
 #### Scenario: Reuse does not resolve the working directory
 - **WHEN** the user clicks a session that already has a live terminal in this window
 - **THEN** the existing terminal is focused and no working-directory lookup runs
+
+### Requirement: Session working directory is recorded
+The extension SHALL persist each hashed session's last known shell working
+directory in `<socketDir>/cwd/<hash>.json`, as a JSON object whose `cwd`
+member is an absolute path, so it survives the session's master dying. The
+file SHALL be published atomically, so a reader never sees a partial file.
+Only an absolute path that is an existing directory SHALL be recorded by the
+extension.
+
+The record SHALL be written:
+- when a session is created, once its socket is bound: the folder it was
+  created in, or, when none was given, the shell's working directory as
+  looked up then;
+- whenever the extension resolves a live session's working directory, except
+  for a session it is about to kill;
+- on activation, for each live hashed session that has no record yet.
+  Sessions that already have a record SHALL NOT be looked up by this sweep,
+  and activation SHALL NOT delete any record.
+
+Recording SHALL be best-effort: a failure SHALL NOT block the operation that
+triggered it and SHALL NOT be shown to the user. Sockets without a hash SHALL
+NOT be recorded.
+
+#### Scenario: Create from a folder records it
+- **WHEN** the user creates a session for folder `/work/api` from the Explorer
+- **THEN** once the socket is bound, `cwd/<hash>.json` names `/work/api`
+
+#### Scenario: Attach records the shell's folder
+- **WHEN** a session's shell is in `/work/api` and the user attaches to it with no terminal open for it
+- **THEN** `cwd/<hash>.json` names `/work/api`
+
+#### Scenario: Activation records a session with no record
+- **WHEN** the extension activates and a live session whose shell is in `/work/api` has no record
+- **THEN** `cwd/<hash>.json` is written naming `/work/api`
+
+#### Scenario: Activation leaves an existing record alone
+- **WHEN** the extension activates and a live session already has a record
+- **THEN** no working-directory lookup runs for that session and its record is unchanged
