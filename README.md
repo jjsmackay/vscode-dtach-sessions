@@ -76,9 +76,11 @@ A socket file survives a dtach process that dies without cleaning up — most
 often a host reboot, but also an OOM kill or a `kill -9`. Those rows stay in the
 list, and clicking one **restarts the session in place**: a fresh dtach server on
 the same socket, under the same name and id, re-running `startupCommand`. The
-previous session's output is gone (it lived in the process that died) and the
-shell's working directory with it, so the terminal opens at the default; you get
-told once, and everything else about the row is unchanged. Rows like these also
+previous session's output is gone (it lived in the process that died); you get
+told once. The new shell opens in the folder the old one was last seen in
+(recorded on create, attach, window open, and by the Claude status hook), or at
+the default if that folder no longer exists. Everything else about the row is
+unchanged. Rows like these also
 stop reporting a stale Claude status, so a session cannot sit in the sidebar
 showing an amber "waiting" bell that nothing is waiting on. Linux hosts only.
 
@@ -364,6 +366,10 @@ What a test can't see. Run these against a packaged build on a Remote-SSH host:
   returns the tab to the default colour; a finished turn turns it green. Other
   terminals stay uncoloured. Turn `dtachSessions.colorTerminalTabs` off and the
   colours clear; turn it back on and they return.
+- **14.** Run Claude in a session whose shell is in a project folder (not the
+  workspace root), with `startupCommand` set to `claude`. Reboot the Remote-SSH
+  host, reconnect and click the session's row: it restarts with Claude running
+  in that project folder.
 
 ## Contributing
 

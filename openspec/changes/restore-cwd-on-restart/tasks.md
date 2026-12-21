@@ -33,7 +33,7 @@
 
 ## 6. Docs
 
-- [ ] 6.1 AGENTS.md: rewrite the restart-in-place gotcha (cwd now restored from the record), document the store, writers and the sessionCwd fix
-- [ ] 6.2 CONTRIBUTING.md § Shared contracts: add `cwd/<hash>.json`
-- [ ] 6.3 CHANGELOG.md `[Unreleased]`: the fix, and that Install Claude Status Hooks must be re-run
-- [ ] 6.4 README.md § Verifying a build: manual check — reboot a Remote-SSH host with a Claude session in a project folder, click its row, Claude starts in that folder
+- [x] 6.1 AGENTS.md: rewrite the restart-in-place gotcha (cwd now restored from the record), document the store, writers and the sessionCwd fix
+- [x] 6.2 CONTRIBUTING.md § Shared contracts: add `cwd/<hash>.json`
+- [x] 6.3 CHANGELOG.md `[Unreleased]`: the fix, and that Install Claude Status Hooks must be re-run
+- [x] 6.4 README.md § Verifying a build: manual check — reboot a Remote-SSH host with a Claude session in a project folder, click its row, Claude starts in that folder

@@ -55,6 +55,8 @@ The Claude hook forwarder (`scripts/claude-status-hook.py`) shares no code with 
 
 The same goes for `status/ask-markers.json` (`{"markers": [...]}`): the extension writes it from `dtachSessions.claudeAskMarkers`, and the forwarder reads it on Stop. A change to its name, shape or matching rules lands on both sides in one PR.
 
+`cwd/<hash>.json` (`{"cwd": "/abs/path", "ts": <epoch ms>}`) is written by both: the forwarder records the session shell's folder on each hook event, and the extension records it on create, on each cwd lookup and in its activate sweep. The extension reads it to restart a dead session in that folder. A change to its location or shape lands on both sides in one PR.
+
 ## Releases
 
 1. Move the `Unreleased` entries in `CHANGELOG.md` into a section for the version ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).

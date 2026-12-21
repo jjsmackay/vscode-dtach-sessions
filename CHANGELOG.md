@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A session restarted after a reboot opens in its old folder.** Clicking a
+  session whose dtach process died (host restart, OOM kill) restarts it in the
+  folder its shell was last in, instead of VS Code's default, so a Claude
+  session comes back in its project. If that folder is gone, it opens at the
+  default as before. Re-run **Install Claude Status Hooks** so Claude sessions
+  keep the folder current.
+- **New Session Here, Restart and attach read the shell's folder** even while
+  the terminal that created the session is still open. They could read the
+  folder the session was created in instead.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added

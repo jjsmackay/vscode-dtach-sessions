@@ -153,6 +153,12 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   stick. The install **nudge** is gated on `~/.claude/` existing (the "runs
   Claude" signal — PATH is unreliable on the extension host) + not-installed + a
   `globalState` dismissal flag.
+- The forwarder also records the session **shell's cwd** (the master's child
+  on its ancestor walk, returned by `find_session()` beside the socket) to
+  `cwd/<hash>.json` on every event except `SessionEnd`, before the `resolve()`
+  early return, so an ignored Notification still records. It skips an
+  unchanged record and anything that isn't an existing directory. A nested
+  shell (`bash` then `claude`) records the outer shell's folder.
 - The forwarder's event→state decision lives in one pure `resolve(event,
   payload, markers)` (testable without `/proc`): `SessionStart`→`idle`,
   prompts/tool as before. **`Stop`** → `waiting` when a `splitlines()` line of
@@ -224,8 +230,9 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   re-binds a stale path, so the session keeps its name and `_<hash>` — and with
   them its status file and pid-registry key. Deliberately not routed through
   `restart`, which mints a fresh hash and socket and would orphan the status
-  file; and cwd is *not* preserved, because `sessionCwd` reads it off a live
-  process (the master's shell child, via `lsof`) and there isn't one. Branching
+  file. There is no live shell to read the cwd from, so the new shell opens in
+  the folder **recorded** for the hash (`cwd/<hash>.json`, below) when it is
+  still a directory, else VS Code's default, silently. Branching
   **before** the terminal is created is also what fixes the
   `dtachSessions.dtachPath` misdiagnosis: `dtach -a` on a dead socket exits in
   milliseconds with `Connection refused` *and* status 0, so it fell inside
@@ -244,6 +251,26 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   `attachClient`, which starts the client in the session shell's cwd via `sessionCwd`,
   looked up only on the create-fresh branch (never on reuse); VS Code's tab folder
   label reads that cwd. Unresolved or deleted folder ⇒ VS Code's default.
+- `sessionCwd` takes the first child of a socket pid that is **not itself** one
+  of those pids. While the `-A` client that created a session is alive, the
+  master is its child; when `resolvePidsCommand` falls through to pgrep that
+  client is in the list, and "first pid with a child" read the master's cwd
+  (the creation folder). `shellCwd` in the test helpers skips the same way.
+- Session **cwd records**: `<socketDir>/cwd/<hash>.json` = `{"cwd", "ts"}`
+  (`readCwdRecord` / `writeCwdRecord` / `removeCwdRecord` in `provider.ts`;
+  `ts` is unread). A directory apart from `status/` because SessionEnd deletes
+  the status file and the status watcher shouldn't wake on cwd writes. Written
+  atomically, only for an existing absolute directory, best-effort. Writers:
+  `createSession` once the socket is bound (the given cwd, else one lookup;
+  via `refreshWhenReady`'s `onBound`); every resolved `sessionCwd` (its
+  `record` flag; `restartNow` passes false since it is about to kill the
+  hash); the background activate sweep `sweepCwdRecords` (live hashed sessions
+  with no record, one lookup each, exposed on `activate()`'s return for
+  tests); and the forwarder. Reader: attach's restart-in-place branch only.
+  `killOne` removes it. Rename keeps the hash, so the record follows. The sweep
+  **never prunes**: a per-window `socketPrefix`/`socketDir`, a failed
+  `readdir`, or a socket not yet bound after create would each make a good
+  record look orphaned, and an orphan is ~60 bytes.
 - `attach` is not the only `-a` launch: **`rename`** with `reflectProcessTitle`
   off disposes and relaunches `-a`, and a terminal matched by
   `findTerminalForSocket` does **not** prove a live master — so it skips the
