@@ -22,6 +22,9 @@ import {
   hashOf,
   statusDir,
   removeStatus,
+  readCwdRecord,
+  writeCwdRecord,
+  removeCwdRecord,
   writeAskMarkers,
   readStatuses,
   statusFor,
@@ -188,9 +191,14 @@ function sessionHash(): string {
 /**
  * dtach creates the socket file asynchronously after its process starts, so an
  * immediate refresh misses it. Poll briefly until the socket appears, then
- * refresh; give up (and refresh anyway) after ~3s.
+ * refresh; give up (and refresh anyway) after ~3s. `onBound` runs once the
+ * master is listening (or when liveness is unknowable), never on a timeout.
  */
-function refreshWhenReady(provider: DtachTreeProvider, socket: string): void {
+function refreshWhenReady(
+  provider: DtachTreeProvider,
+  socket: string,
+  onBound?: () => void
+): void {
   let tries = 0;
   const tick = (): void => {
     // Poll liveness, not existence. On the restart-in-place path the socket FILE
@@ -200,7 +208,12 @@ function refreshWhenReady(provider: DtachTreeProvider, socket: string): void {
     // Boundness is the condition both callers actually wait for. An unreadable
     // table makes liveness unknowable, so refresh and move on.
     const bound = readBoundSockets();
-    if (!bound || socketIsBound(bound, socket) || ++tries >= 15) {
+    if (!bound || socketIsBound(bound, socket)) {
+      provider.refresh();
+      onBound?.();
+      return;
+    }
+    if (++tries >= 15) {
       provider.refresh();
       return;
     }
@@ -318,12 +331,13 @@ async function launchMaster(
  * `restart`, which mints a fresh hash and socket and would orphan both. The
  * scrollback died with the master and cannot be recovered either way, so the
  * restart reports itself rather than asking: there is no choice to offer. The
- * old shell's cwd went with the process too, so the terminal opens at the
- * default — unlike `restart`, which can read cwd off a still-live process.
+ * old shell's cwd went with the process, so the new shell opens in the folder
+ * last recorded for the hash (`cwd/<hash>.json`), when it still exists;
+ * otherwise at VS Code's default, silently.
  */
 async function attach(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
   if (!session.alive) {
-    const term = await launchMaster(session);
+    const term = await launchMaster(session, recordedCwd(session));
     if (term) {
       refreshWhenReady(provider, session.socket);
       void vscode.window.showInformationMessage(
@@ -334,6 +348,14 @@ async function attach(provider: DtachTreeProvider, session: DtachSession): Promi
     return;
   }
   await attachClient(session, { reap: true, show: true });
+}
+
+/** The session's recorded cwd when it is still an existing directory, else
+ * undefined (VS Code's default). Hashless sockets have no record. */
+function recordedCwd(session: { socket: string }): string | undefined {
+  const hash = hashOf(path.basename(session.socket));
+  const dir = hash ? readCwdRecord(config().socketDir, hash) : undefined;
+  return dir && isDirectory(dir) ? dir : undefined;
 }
 
 /**
@@ -427,6 +449,9 @@ function validateName(value: string, taken?: Set<string>): string | undefined {
  * Create a new session named `name` with a fresh hash id and launch it with
  * `dtach -A`. `cwd` sets the shell's working directory. Runs the configured
  * startup command in the new terminal. Returns false if the socket dir can't be made.
+ *
+ * Once the socket is bound (so a record never precedes its socket) the
+ * session's cwd is recorded: `cwd` itself, or one lookup when none was given.
  */
 async function createSession(
   provider: DtachTreeProvider,
@@ -449,7 +474,13 @@ async function createSession(
   } while (fs.existsSync(socket));
   const term = await launchMaster({ name, socket }, cwd);
   if (term) {
-    refreshWhenReady(provider, socket);
+    refreshWhenReady(provider, socket, () => {
+      if (cwd) {
+        recordSessionCwd({ socket }, cwd);
+      } else {
+        void sessionCwd({ socket });
+      }
+    });
   }
   return true;
 }
@@ -852,6 +883,7 @@ async function killOne(session: DtachSession): Promise<void> {
   const hash = hashOf(path.basename(session.socket));
   if (hash) {
     removeStatus(config().socketDir, hash);
+    removeCwdRecord(config().socketDir, hash);
   }
 
   // Close the now-dead terminal so a stale tab does not linger.
@@ -932,24 +964,52 @@ async function reapAll(provider: DtachTreeProvider): Promise<void> {
  * Best-effort working directory of a session's shell, so a restart or a "New
  * Session Here" clone can reopen there rather than at $HOME. The processes
  * holding the socket are the dtach master plus any attached clients (same set
- * killOne resolves); only the master has a child (the shell), so find that
- * child and read its cwd via lsof. Returns undefined when it can't be
- * determined (no proc found, lsof missing, etc.).
+ * killOne resolves). The shell is the master's child, read via lsof. A child
+ * that is itself one of those processes is skipped: while the `dtach -A` client
+ * that created the session is alive, the master is ITS child, and taking that
+ * would return the master's cwd (the creation folder), not the shell's.
+ * Returns undefined when it can't be determined (no proc found, lsof missing,
+ * etc.).
+ *
+ * A resolved directory is recorded as the session's last known cwd (so a
+ * restart in place after the master dies can reopen there), unless `record` is
+ * false: restartNow is about to kill the hash it looks up.
  */
-function sessionCwd(session: { socket: string }): Promise<string | undefined> {
+function sessionCwd(
+  session: { socket: string },
+  record = true
+): Promise<string | undefined> {
+  // `echo $pids` flattens pgrep's newlines so the membership `case` matches.
   const cmd =
-    `pids=$(${resolvePidsCommand(session)}); ` +
+    `pids=$(${resolvePidsCommand(session)}); pids=" $(echo $pids) "; ` +
     `for p in $pids; do ` +
-    `c=$(pgrep -P "$p" 2>/dev/null | head -1); ` +
-    `if [ -n "$c" ]; then ` +
-    `lsof -a -p "$c" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1; break; ` +
-    `fi; done`;
+    `for c in $(pgrep -P "$p" 2>/dev/null); do ` +
+    `case "$pids" in *" $c "*) continue ;; esac; ` +
+    `d=$(lsof -a -p "$c" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1); ` +
+    `if [ -n "$d" ]; then printf '%s\\n' "$d"; exit 0; fi; ` +
+    `done; done`;
   return new Promise((resolve) => {
     exec(cmd, (_err, stdout) => {
       const dir = stdout.trim();
-      resolve(dir.length ? dir : undefined);
+      if (!dir.length) {
+        resolve(undefined);
+        return;
+      }
+      if (record) {
+        recordSessionCwd(session, dir);
+      }
+      resolve(dir);
     });
   });
+}
+
+/** Record `dir` as the session's last known shell cwd (hashed sockets only;
+ * the writer drops anything but an existing absolute directory). */
+function recordSessionCwd(session: { socket: string }, dir: string): void {
+  const hash = hashOf(path.basename(session.socket));
+  if (hash) {
+    writeCwdRecord(config().socketDir, hash, dir);
+  }
 }
 
 /**
@@ -961,7 +1021,9 @@ function sessionCwd(session: { socket: string }): Promise<string | undefined> {
  * the row's inline Confirm, since it destroys whatever the session was running.
  */
 async function restartNow(provider: DtachTreeProvider, session: DtachSession): Promise<void> {
-  const cwd = await sessionCwd(session); // capture before kill; the proc is gone after
+  // Capture before kill; the proc is gone after. Not recorded: this hash is
+  // about to be killed, and createSession records the new one.
+  const cwd = await sessionCwd(session, false);
   await killOne(session); // remove the old socket first so the name is free to reuse
   await createSession(provider, session.name, cwd);
   provider.refresh();
@@ -978,6 +1040,25 @@ async function confirmPending(provider: DtachTreeProvider, clicked: DtachSession
     await killAndRefresh(provider, [pending.session]);
   } else {
     await restartNow(provider, pending.session);
+  }
+}
+
+/**
+ * Record the cwd of every live hashed session that has no record yet: sessions
+ * made before the record existed, or whose create-time lookup came up empty.
+ * One lookup each, sequentially; a session with a record is never looked up.
+ * Deliberately never prunes: a per-window socketPrefix or socketDir, a failed
+ * readdir, or a socket not yet bound after create could each make a good record
+ * look orphaned, and an orphan costs ~60 bytes.
+ */
+async function sweepCwdRecords(provider: DtachTreeProvider): Promise<void> {
+  const { socketDir } = config();
+  for (const s of provider.listSessions()) {
+    const hash = hashOf(path.basename(s.socket));
+    if (!s.alive || !hash || readCwdRecord(socketDir, hash) !== undefined) {
+      continue;
+    }
+    await sessionCwd(s);
   }
 }
 
@@ -1253,6 +1334,8 @@ function updateBadge(view: vscode.TreeView<SessionItem>, value: number): void {
 export interface DtachSessionsApi {
   provider: DtachTreeProvider;
   tabDecorations: TerminalTabDecorations;
+  /** The activate-time cwd sweep, so tests can drive it. */
+  sweepCwdRecords: () => Promise<void>;
 }
 
 export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
@@ -1270,6 +1353,9 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
   // Session terminals are transient, so nothing was restored for them: bring
   // back the ones this window had attached.
   void reattachOnStartup(provider);
+  // Background, like reattach: never delays activation.
+  const sweep = () => sweepCwdRecords(provider);
+  void sweep();
 
   // Keep the activity-bar waiting badge and the terminal tab colours in sync,
   // from one pass over the sessions. Every state transition that
@@ -1403,7 +1489,7 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     context.subscriptions.push(statusWatcher);
   }
   void maybeNudgeInstall(context);
-  return { provider, tabDecorations };
+  return { provider, tabDecorations, sweepCwdRecords: sweep };
 }
 
 export function deactivate(): void {

@@ -218,6 +218,80 @@ export function removeStatus(socketDir: string, hash: string): void {
   fs.rmSync(path.join(statusDir(socketDir), `${hash}.json`), { force: true });
 }
 
+/** The directory holding per-hash working-directory records, beside the
+ * sockets. Kept apart from `status/`: Claude's SessionEnd deletes the status
+ * file, and the status watcher has no business waking on a cwd write. The hook
+ * forwarder derives the same path from the socket it finds via /proc. */
+export function cwdDir(socketDir: string): string {
+  return path.join(socketDir, 'cwd');
+}
+
+function cwdRecordPath(socketDir: string, hash: string): string {
+  return path.join(cwdDir(socketDir), `${hash}.json`);
+}
+
+/**
+ * The session's last recorded shell working directory, or undefined when there
+ * is no record or it is unreadable, malformed or not an absolute path. Says
+ * nothing about whether the directory still exists; the caller checks that at
+ * the moment it matters.
+ */
+export function readCwdRecord(socketDir: string, hash: string): string | undefined {
+  try {
+    const obj = JSON.parse(fs.readFileSync(cwdRecordPath(socketDir, hash), 'utf8'));
+    const cwd = obj && typeof obj === 'object' ? obj.cwd : undefined;
+    return typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Record `dir` as the session's last known shell working directory in
+ * `cwd/<hash>.json` (`{"cwd", "ts"}`), so it survives the master dying. Only an
+ * absolute path that is an existing directory is written, and an unchanged one
+ * is skipped. Published via a temp name that doesn't end in `.json`, then
+ * renamed, so a reader never sees a torn file. Best-effort: never throws.
+ */
+export function writeCwdRecord(socketDir: string, hash: string, dir: string): void {
+  if (!path.isAbsolute(dir)) {
+    return;
+  }
+  try {
+    if (!fs.statSync(dir).isDirectory()) {
+      return;
+    }
+  } catch {
+    return;
+  }
+  if (readCwdRecord(socketDir, hash) === dir) {
+    return;
+  }
+  const target = cwdRecordPath(socketDir, hash);
+  const tmp = `${target}.tmp.${process.pid}`;
+  try {
+    fs.mkdirSync(cwdDir(socketDir), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ cwd: dir, ts: Date.now() }));
+    fs.renameSync(tmp, target);
+  } catch {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // nothing to clean up
+    }
+  }
+}
+
+/** Remove a session's working-directory record (best-effort; a missing file is
+ * fine). */
+export function removeCwdRecord(socketDir: string, hash: string): void {
+  try {
+    fs.rmSync(cwdRecordPath(socketDir, hash), { force: true });
+  } catch {
+    // best-effort
+  }
+}
+
 /**
  * Read per-hash status files written by the hook forwarder, keyed by the
  * session hash (the file basename). The directory sits beside the sockets; a

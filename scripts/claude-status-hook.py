@@ -17,6 +17,11 @@ which the extension mirrors from dtachSessions.claudeAskMarkers: a final
 message with a line starting with one of those markers records waiting, not
 done. A missing or malformed marker file means no markers (plain done).
 
+On every event but SessionEnd it also records the session shell's working
+directory (the master's child on the ancestor walk) in
+<socket-dir>/cwd/<hash>.json ({"cwd": ..., "ts": ...}), so the extension can
+reopen a dead session there after a reboot. SessionEnd leaves it alone.
+
 Usage: claude-status-hook <EVENT_NAME>
 """
 import json
@@ -111,9 +116,13 @@ def ppid_of(pid):
     return 0
 
 
-def find_socket():
-    """Walk the process-ancestor chain for a dtach master; return its socket path."""
+def find_session():
+    """Walk the process-ancestor chain for a dtach master; return its socket
+    path and the pid visited just before it (the master's child on our chain:
+    the session shell), or (None, None). The shell pid is None only if this
+    process were the master itself."""
     pid = os.getpid()
+    child = None
     for _ in range(40):  # bound the walk; real chains are short
         if pid <= 1:
             break
@@ -121,27 +130,69 @@ def find_socket():
             with open("/proc/%d/cmdline" % pid, "rb") as f:
                 args = f.read().split(b"\x00")
         except OSError:
-            return None
+            return None, None
         for a in args:
             s = a.decode("utf-8", "replace")
             if s.endswith(".dtach"):
-                return s
+                return s, child
+        child = pid
         try:
             pid = ppid_of(pid)
         except (OSError, ValueError):
-            return None
-    return None
+            return None, None
+    return None, None
+
+
+def record_cwd(cwd_dir, hash_, cwd):
+    """Publish ``cwd`` as the session's last known shell folder in
+    ``<cwd_dir>/<hash>.json``, atomically, skipping an unchanged record. Only an
+    absolute path to an existing directory is written (a deleted cwd reads back
+    as "<path> (deleted)"). Returns True when it wrote. Never raises."""
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        return False
+    target = os.path.join(cwd_dir, hash_ + ".json")
+    try:
+        with open(target, encoding="utf-8") as f:
+            old = json.load(f)
+        if isinstance(old, dict) and old.get("cwd") == cwd:
+            return False
+    except (OSError, ValueError):
+        pass  # missing or malformed: write it
+    tmp = "%s.tmp.%d" % (target, os.getpid())
+    try:
+        os.makedirs(cwd_dir, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"cwd": cwd, "ts": int(time.time() * 1000)}))
+        os.replace(tmp, target)
+        return True
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def shell_cwd(pid):
+    """The working directory of ``pid``, or None."""
+    if not pid:
+        return None
+    try:
+        return os.readlink("/proc/%d/cwd" % pid)
+    except OSError:
+        return None
 
 
 def main():
     event = sys.argv[1] if len(sys.argv) > 1 else ""
-    socket = find_socket()
+    socket, shell = find_session()
     if not socket:
         return  # not inside a dtach session — no-op
     m = HASH_RE.search(os.path.basename(socket))
     if not m:
         return  # legacy hashless socket — no stable key
-    status_dir = os.path.join(os.path.dirname(socket), "status")
+    sock_dir = os.path.dirname(socket)
+    status_dir = os.path.join(sock_dir, "status")
     target = os.path.join(status_dir, m.group(1) + ".json")
 
     if event == "SessionEnd":
@@ -150,6 +201,13 @@ def main():
         except OSError:
             pass
         return
+
+    # Before resolve(): an event that leaves the status alone (an ignored
+    # Notification subtype) still says where the shell is.
+    try:
+        record_cwd(os.path.join(sock_dir, "cwd"), m.group(1), shell_cwd(shell))
+    except Exception:
+        pass  # the status write below must still happen
 
     try:
         payload = json.load(sys.stdin) or {}
