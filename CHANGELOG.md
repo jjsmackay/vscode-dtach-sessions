@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **More in the Sessions view's `…` menu.** Detach All closes every attached
+  terminal and leaves the sessions running. Show Claude Status turns the status
+  display on and off, ticked when on. Install Hooks, Open Socket Folder and
+  Open Settings are there too.
+
+### Changed
+
+- **The hook commands are now Install Hooks and Uninstall Hooks** (were Install
+  and Uninstall Claude Status Hooks).
+- **Turning Claude status back on takes effect at once.** It used to need a
+  window reload before rows updated.
+
 ## [0.9.1] - 2026-12-22
 
 ### Fixed
