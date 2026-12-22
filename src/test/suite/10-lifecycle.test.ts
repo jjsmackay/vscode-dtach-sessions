@@ -153,4 +153,29 @@ describe('lifecycle (README checks 1-5, 7)', () => {
     assert.strictEqual((await rows()).length, 0);
     assert.strictEqual(socketsNamed(names[2]).length, 0);
   });
+
+  it('Detach All closes every attached terminal and keeps the masters', async () => {
+    const a = await createSession(uniqueName('da'));
+    const b = await createSession(uniqueName('db'));
+    await waitFor(() => terminalFor(a.socket) && terminalFor(b.socket), 'both attached');
+
+    await vscode.commands.executeCommand('dtachSessions.detachAll');
+    await waitFor(
+      async () => (await rows()).every((r) => r.contextValue === 'dtachSession-detached'),
+      'all rows detached'
+    );
+    assert.ok(isBound(a.socket) && isBound(b.socket), 'a master died on Detach All');
+  });
+
+  it('Show Claude Status flips the setting and back', async () => {
+    const c = () => vscode.workspace.getConfiguration('dtachSessions');
+    try {
+      await vscode.commands.executeCommand('dtachSessions.toggleClaudeStatus');
+      assert.strictEqual(c().get('showClaudeStatus'), false);
+      await vscode.commands.executeCommand('dtachSessions.toggleClaudeStatus');
+      assert.strictEqual(c().get('showClaudeStatus'), true);
+    } finally {
+      await c().update('showClaudeStatus', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
 });
