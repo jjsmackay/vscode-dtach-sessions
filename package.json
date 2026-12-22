@@ -479,13 +479,15 @@
             "created",
             "lastAttached",
             "name",
-            "status"
+            "status",
+            "activity"
           ],
           "enumDescriptions": [
             "Socket creation time, most recent first. Stable for the life of a session.",
             "Socket attach time, most recently attached first.",
             "Display name, alphabetical.",
-            "Attention priority: waiting, then working/tool, then done, then idle."
+            "Attention priority: waiting, then working/tool, then done, then idle.",
+            "Time shown on the row, most recent first: the last Claude status event, or socket creation when there is none."
           ],
           "default": "created",
           "description": "Session list order. Change via 'dtach Sessions: Set Sort Order' or this setting directly."

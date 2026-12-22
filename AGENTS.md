@@ -196,7 +196,7 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   `done` persists until the next prompt). The row's relative time is
   `relativeAge(status.ts)` when a status exists (activity-relative — tracks the
   agent), falling back to socket `mtimeMs` otherwise; the tooltip keeps the
-  honest mtime "last modified".
+  socket mtime labelled "created" (it is pinned at creation).
 - Session **liveness** (`alive` on `DtachSession`) comes from one in-process read
   of `/proc/net/unix` (`readBoundSockets`), joined per row in `listSessions`:
   `st.isSocket()` only asks whether the file is a socket, and a master that dies

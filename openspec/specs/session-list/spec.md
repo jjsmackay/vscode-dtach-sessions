@@ -95,6 +95,7 @@ The extension SHALL order sessions according to the `dtachSessions.sortBy` setti
 - `lastAttached` — by socket inode change time (`ctime`), most recent first. `ctime` advances when a client attaches (and, more loosely, on reap or rename), giving a most-recently-used ordering.
 - `name` — by display name, locale-aware ascending (`localeCompare`).
 - `status` — by attention priority derived from the effective (post-decay) run-state: `waiting` first, then `working`/`tool`, then `done`, then sessions with no shown state; within each group by shown age, most recent first. When the status feature is off, every session falls into the no-state group and the order degrades to shown age.
+- `activity` — by shown age alone, most recent first: the live status timestamp when a status exists, otherwise the socket `mtime`. It uses the same status join as the row, so a session whose master is gone sorts by its `mtime`. When the status feature is off, the order matches `created`.
 
 Regardless of order, the extension SHALL display a relative age (e.g. "2h ago") as the tree item description. The age SHALL be activity-relative — derived from the session's live status timestamp when a status exists — and SHALL fall back to the socket `mtime` (the creation time) otherwise. The row tooltip SHALL label the socket `mtime` value as the creation time ("created …"), not as a modification time.
 
@@ -117,6 +118,10 @@ Regardless of order, the extension SHALL display a relative age (e.g. "2h ago") 
 #### Scenario: Status order puts waiting sessions first
 - **WHEN** the order is `status` and one session is `waiting` (needs the user) while others are `working` or have no shown state
 - **THEN** the `waiting` session sorts above the `working` sessions, which sort above the sessions with no shown state
+
+#### Scenario: Activity order follows the shown age
+- **WHEN** the order is `activity`, session A was created before session B, and A has a live status whose timestamp is newer than B's creation and B has no status
+- **THEN** A sorts above B, and when B later records a status newer than A's, B sorts to the top on the next refresh
 
 #### Scenario: Relative age shown
 - **WHEN** a session's last activity (or, absent a status, its socket creation) was two hours ago

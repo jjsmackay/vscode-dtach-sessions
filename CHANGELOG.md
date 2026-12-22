@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Sort by last activity.** Set Sort Order has a new Last Activity option
+  (`dtachSessions.sortBy`: `activity`). It orders rows by the time each one
+  shows: the last Claude status event, or creation for a session with none.
+
 ## [0.10.0] - 2026-12-22
 
 ### Added

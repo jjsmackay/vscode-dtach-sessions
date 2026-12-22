@@ -102,9 +102,9 @@ export function socketIsBound(bound: Set<string>, socket: string): boolean {
   return false;
 }
 
-export type SortBy = 'created' | 'lastAttached' | 'name' | 'status';
+export type SortBy = 'created' | 'lastAttached' | 'name' | 'status' | 'activity';
 
-const SORT_BY_VALUES: SortBy[] = ['created', 'lastAttached', 'name', 'status'];
+const SORT_BY_VALUES: SortBy[] = ['created', 'lastAttached', 'name', 'status', 'activity'];
 
 export interface DtachConfig {
   socketDir: string;
@@ -1114,6 +1114,13 @@ export class DtachTreeProvider implements vscode.TreeDataProvider<SessionItem> {
           }
           return (statusB?.ts ?? b.mtimeMs) - (statusA?.ts ?? a.mtimeMs);
         });
+      }
+      case 'activity': {
+        // The row's shown age, newest first: same statusFor join as the row
+        // description, so a dead session's stale ts never lifts it.
+        const statuses = showClaudeStatus ? readStatuses(socketDir) : undefined;
+        const shownTs = (s: DtachSession) => statusFor(s, statuses)?.ts ?? s.mtimeMs;
+        return sessions.sort((a, b) => shownTs(b) - shownTs(a));
       }
       case 'created':
       default:
