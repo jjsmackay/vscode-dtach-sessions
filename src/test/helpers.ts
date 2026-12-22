@@ -250,8 +250,10 @@ export async function killAllSessions(): Promise<void> {
   }
   fs.rmSync(CWD_DIR, { recursive: true, force: true });
   const cfg = vscode.workspace.getConfiguration('dtachSessions');
-  if (cfg.inspect('startupCommand')?.globalValue !== undefined) {
-    await cfg.update('startupCommand', undefined, vscode.ConfigurationTarget.Global);
+  for (const key of ['startupCommand', 'sortBy']) {
+    if (cfg.inspect(key)?.globalValue !== undefined) {
+      await cfg.update(key, undefined, vscode.ConfigurationTarget.Global);
+    }
   }
   const p = await provider();
   p.disarm();

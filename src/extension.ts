@@ -749,9 +749,10 @@ const SORT_ORDERS: { value: SortBy; label: string; description: string }[] = [
   { value: 'lastAttached', label: 'Last Attached', description: 'Most recently attached first' },
   { value: 'name', label: 'Name', description: 'Alphabetical' },
   { value: 'status', label: 'Status', description: 'Waiting, then working, then done' },
+  { value: 'activity', label: 'Last Activity', description: 'Most recent Claude activity first, else newest' },
 ];
 
-/** View-title command: QuickPick the four session orders, marking the active
+/** View-title command: QuickPick the session orders, marking the active
  * one, and persist the choice to `dtachSessions.sortBy` (global). */
 async function setSortOrder(provider: DtachTreeProvider): Promise<void> {
   const current = config().sortBy;
