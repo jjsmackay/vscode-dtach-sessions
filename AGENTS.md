@@ -179,7 +179,7 @@ Shared helpers belong in `provider.ts`; command flow stays in `extension.ts`.
   prompt, or a marked ask), so the activity-bar waiting count is trustworthy.
   Reads the subtype from the stdin payload (single hook registration — no
   per-matcher entries, so install/uninstall are unchanged). An extension
-  upgrade needs **Install Claude Status Hooks** re-run to copy the new
+  upgrade needs **Install Hooks** re-run to copy the new
   forwarder to `~/.dtach-sessions/hook`.
 - Status presentation derives from one `effectiveState(status)` (decay applied
   once) so the badge, icon, and time can't disagree. Icon: `loading~spin`

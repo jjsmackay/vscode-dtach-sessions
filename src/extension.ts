@@ -684,6 +684,50 @@ function detach(session: DtachSession): void {
   findTerminalForSocket(session)?.dispose();
 }
 
+/** Close every attached session terminal in this window; the masters keep running. */
+function detachAll(provider: DtachTreeProvider): void {
+  const terminals = provider
+    .listSessions()
+    .map((s) => findTerminalForSocket(s))
+    .filter((t): t is vscode.Terminal => t !== undefined);
+  if (!terminals.length) {
+    vscode.window.showInformationMessage('dtach Sessions: no attached sessions.');
+    return;
+  }
+  for (const t of terminals) {
+    t.dispose();
+  }
+}
+
+/** Open the socket directory (sockets, status/, cwd/) as a folder in a new window. */
+async function openSocketFolder(): Promise<void> {
+  const { socketDir } = config();
+  try {
+    fs.mkdirSync(socketDir, { recursive: true });
+  } catch (err) {
+    vscode.window.showErrorMessage(
+      `dtach Sessions: cannot create socket directory ${socketDir}: ${(err as Error).message}`
+    );
+    return;
+  }
+  await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(socketDir), {
+    forceNewWindow: true,
+  });
+}
+
+/** Flip showClaudeStatus at the scope it is currently set (workspace if set there, else user). */
+async function toggleClaudeStatus(): Promise<void> {
+  const c = vscode.workspace.getConfiguration('dtachSessions');
+  const info = c.inspect<boolean>('showClaudeStatus');
+  const target =
+    info?.workspaceFolderValue !== undefined
+      ? vscode.ConfigurationTarget.WorkspaceFolder
+      : info?.workspaceValue !== undefined
+        ? vscode.ConfigurationTarget.Workspace
+        : vscode.ConfigurationTarget.Global;
+  await c.update('showClaudeStatus', !config().showClaudeStatus, target);
+}
+
 /** Command-palette quick-switch: pick a session and attach it. */
 async function quickSwitch(provider: DtachTreeProvider): Promise<void> {
   const sessions = provider.listSessions();
@@ -1374,8 +1418,7 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     vscode.window.registerFileDecorationProvider(tabDecorations),
     provider.onDidChangeTreeData(syncAttention),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      // Either one going off must clear the tabs at once. (Live updates after
-      // showClaudeStatus comes on still need a reload: see watchClaudeStatus.)
+      // Either one going off must clear the tabs at once.
       if (
         e.affectsConfiguration('dtachSessions.colorTerminalTabs') ||
         e.affectsConfiguration('dtachSessions.showClaudeStatus')
@@ -1455,7 +1498,13 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     ),
     vscode.commands.registerCommand('dtachSessions.reapAllStaleClients', () => reapAll(provider)),
     vscode.commands.registerCommand('dtachSessions.installClaudeHooks', () => installClaudeHooks()),
-    vscode.commands.registerCommand('dtachSessions.uninstallClaudeHooks', () => uninstallClaudeHooks())
+    vscode.commands.registerCommand('dtachSessions.uninstallClaudeHooks', () => uninstallClaudeHooks()),
+    vscode.commands.registerCommand('dtachSessions.detachAll', () => detachAll(provider)),
+    vscode.commands.registerCommand('dtachSessions.openSocketFolder', () => openSocketFolder()),
+    vscode.commands.registerCommand('dtachSessions.toggleClaudeStatus', () => toggleClaudeStatus()),
+    vscode.commands.registerCommand('dtachSessions.openSettings', () =>
+      vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`)
+    )
   );
 
   // The forwarder reads the ask markers from a file beside the status files, so
@@ -1477,10 +1526,21 @@ export function activate(context: vscode.ExtensionContext): DtachSessionsApi {
     })
   );
 
-  const statusWatcher = watchClaudeStatus(provider);
-  if (statusWatcher) {
-    context.subscriptions.push(statusWatcher);
-  }
+  // Rebuilt when the feature or its directory changes, so turning status back
+  // on (e.g. from the view menu) takes effect without a reload.
+  let statusWatcher = watchClaudeStatus(provider);
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (
+        e.affectsConfiguration('dtachSessions.showClaudeStatus') ||
+        e.affectsConfiguration('dtachSessions.socketDir')
+      ) {
+        statusWatcher?.dispose();
+        statusWatcher = watchClaudeStatus(provider);
+      }
+    }),
+    { dispose: () => statusWatcher?.dispose() }
+  );
   void maybeNudgeInstall(context);
   return { provider, tabDecorations, sweepCwdRecords: sweep };
 }

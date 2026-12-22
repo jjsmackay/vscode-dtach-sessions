@@ -97,11 +97,13 @@ or the command palette (search "dtach Sessions").
 | **Open in Detach Session** | Right-click a folder in the Explorer: pick a listed session to attach, or type a name (defaults to the folder) and create a new one rooted there. Multiple sessions per folder are numbered like **+**. |
 | **New Session Here** | Right-click a session row: create a fresh sibling rooted in that session's current working directory (resolved the same way as Restart), joining its name family. |
 | **Rename** | Move the socket and relabel the row and its terminal. The live session survives. |
-| **Detach** | Close this window's terminal but leave the dtach server running. |
+| **Detach** | Close this window's terminal but leave the dtach server running. **Detach All** in the `…` menu does it for every attached session. |
 | **Restart** | Terminate the server and open a fresh shell under the same name, re-running `startupCommand`. Scrollback does not survive. Confirmed inline: the row turns into `Restart?` with ✓ and ✕ buttons. |
 | **Reap Stale Clients** | Clear orphaned dtach clients wedged on a socket (see below). |
 | **Copy Socket Path** / **Copy Attach Command** | Grab either for scripting or a plain SSH session. |
 | **Kill** | Terminate the server and remove its socket. Confirmed inline: the row turns into `Kill?` with ✓ and ✕ buttons, and reverts by itself after 5 seconds. Select several rows to kill them together, or use **Kill All Sessions**; both of those confirm in a dialog. |
+| **Show Claude Status** | `…` menu toggle for `dtachSessions.showClaudeStatus`; ticked when on. |
+| **Open Socket Folder** | `…` menu: open the socket directory (sockets, `status/`, `cwd/`) in a new window. |
 
 Sockets are named `<prefix><name>_<hash>.dtach`. The trailing `_<hash>` is a
 stable id, so a rename moves the socket without losing track of the process, and
@@ -124,10 +126,11 @@ Running an agent CLI under dtach means it survives the disconnects that would
 otherwise kill a foreground process. dtach Sessions adds a status channel on top
 of that for [Claude Code](https://claude.com/claude-code).
 
-Run **dtach Sessions: Install Claude Status Hooks** once (or accept the one-time
-prompt). It wires a small forwarder into `~/.claude/settings.json`, merging
-alongside any hooks you already have; **Uninstall Claude Status Hooks** removes
-only its entries. Each session row then reflects what its Claude is doing:
+Run **dtach Sessions: Install Hooks** once (from the view's `…`
+menu, the Command Palette, or the one-time prompt). It wires a small forwarder
+into `~/.claude/settings.json`, merging alongside any hooks you already have;
+**Uninstall Hooks** removes only its entries. Each session row
+then reflects what its Claude is doing:
 
 | State | Row shows | Meaning |
 | --- | --- | --- |
@@ -190,6 +193,8 @@ Linux hosts only, and the forwarder needs `python3` on the host. See the
 [status note](#status-showclaudestatus) for how correlation works.
 
 ## Configuration
+
+**Open Settings** in the view's `…` menu jumps straight to these.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -336,13 +341,16 @@ It covers these checks:
   arms the same way (`Restart?`); rename an armed row before confirming and ✓
   still acts on the renamed session.
 
-Plus Install and Uninstall Claude Status Hooks: install is idempotent and
+Plus Install and Uninstall Hooks: install is idempotent and
 uninstall leaves other hooks alone. And the bundled forwarder, run on Stop
 under a real dtach master, records `waiting` only for a final message with a
 line starting with a configured ask marker, and `done` otherwise.
 
 And terminal tab colours: the colour each tab gets as status files change, that
 only the session's own tab is coloured, and that the setting turns it off.
+
+And Detach All (every terminal closes, every master survives) and the Show
+Claude Status menu toggle.
 
 ### Manual
 
